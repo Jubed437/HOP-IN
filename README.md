@@ -32,7 +32,13 @@ The project frontend is fully initialized and verified, and the comprehensive fr
 ## System Architecture
 
 ```
-Quick-Book/ (GOHOP Root)
+GOHOP Root/
+├── web/                            # React, TypeScript, and Vite frontend
+│   ├── src/
+│   ├── index.html
+│   ├── package.json
+│   ├── vite.config.ts
+│   └── ...
 ├── backend/                        # FastAPI Python Backend
 │   ├── app/
 │   │   ├── api/v1/endpoints/       # Modular API route controllers
@@ -46,18 +52,9 @@ Quick-Book/ (GOHOP Root)
 │   ├── tests/                      # Pytest suite
 │   ├── requirements.txt
 │   └── Dockerfile
+├── mobile/                         # Expo mobile application
 ├── docs/
 │   └── INTEGRATION_PLAN.md         # Detailed endpoint, payload, & DB mapping
-├── src/                            # Existing React Frontend
-│   ├── components/                 # Reusable UI & common components
-│   ├── layouts/                    # Public, Passenger, Driver, Admin, Auth shells
-│   ├── pages/                      # All screens & workflows
-│   ├── services/                   # Mock data & API service layer
-│   ├── stores/                     # Zustand state management
-│   ├── types/                      # Domain TypeScript interfaces
-│   └── utils/                      # Formatting & styling utilities
-├── package.json
-├── vite.config.ts
 └── README.md
 ```
 
@@ -66,12 +63,12 @@ Quick-Book/ (GOHOP Root)
 ## Frontend Running & Verification
 
 ```bash
-# Start frontend dev server
-npm run dev
+# Start the frontend dev server from the repository root
+npm --prefix web run dev
 
-# Run production build & verify
-npm run build
-npm run preview
+# Build and preview the frontend
+npm --prefix web run build
+npm --prefix web run preview
 ```
 - Dev Server: `http://localhost:3000/`
 - Build Status: Zero errors (TypeScript strict check passing).

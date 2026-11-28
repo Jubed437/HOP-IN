@@ -5,6 +5,7 @@ import { Badge } from '../../components/ui/badge';
 import { Input } from '../../components/ui/input';
 import { useCarpoolStore } from '../../stores/useCarpoolStore';
 import { fetchCarpoolRides } from '../../services/api';
+import { CarpoolRide } from '../../types';
 import { formatCurrency } from '../../utils/formatters';
 import {
   Users,
@@ -21,7 +22,7 @@ import {
 
 export const CarpoolSearchPage: React.FC = () => {
   const { fromCity, toCity, date, seats, instantBookingOnly, setFilter } = useCarpoolStore();
-  const [rides, setRides] = React.useState<any[]>([]);
+  const [rides, setRides] = React.useState<CarpoolRide[]>([]);
   const [selectedRide, setSelectedRide] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
@@ -209,7 +210,7 @@ export const CarpoolSearchPage: React.FC = () => {
                       <p className="font-bold text-slate-800">{ride.carModel} ({ride.carPlateNumber})</p>
                     </div>
                     <div className="flex flex-wrap gap-1.5">
-                      {ride.amenities.map((amenity: string) => (
+                      {ride.amenities.map((amenity) => (
                         <span key={amenity} className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] uppercase font-bold">
                           {amenity}
                         </span>

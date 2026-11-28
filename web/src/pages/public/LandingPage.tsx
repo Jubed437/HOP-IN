@@ -21,8 +21,8 @@ import {
   PhoneCall,
 } from 'lucide-react';
 import { fetchCarpoolRides } from '../../services/api';
-import { formatCurrency } from '../../utils/formatters';
 import { CITY_RIDE_OPTIONS, MOCK_CARPOOL_RIDES } from '../../services/mockData';
+import { formatCurrency } from '../../utils/formatters';
 
 export const LandingPage: React.FC = () => {
   const [activeTab, setActiveTab] = React.useState<'city' | 'carpool'>('city');

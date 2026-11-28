@@ -2,8 +2,8 @@ import React from 'react';
 import { Card, CardContent } from '../../components/ui/card';
 import { Badge } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
-import { fetchAdminOverview } from '../../services/api';
 import { MOCK_ADMIN_STATS } from '../../services/mockData';
+import { fetchAdminOverview } from '../../services/api';
 import { formatCurrency } from '../../utils/formatters';
 import {
   Users,

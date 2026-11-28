@@ -1,1 +1,19 @@
-node_modules
+node_modules/
+
+# Python virtual environments and generated files
+/.python/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local environment variables (keep example templates)
+.env
+.env.*
+!.env.example
+
+# Operating-system files
+.DS_Store
+Thumbs.db

@@ -12,7 +12,7 @@ GOHOP is a unified multi-modal mobility platform combining:
 ### Clean Project Directory Structure
 
 ```
-Quick-Book/ (GOHOP Root)
+GOHOP Root/
 ├── backend/                        # Complete Python FastAPI backend
 │   ├── app/
 │   │   ├── api/
@@ -67,16 +67,12 @@ Quick-Book/ (GOHOP Root)
 │   ├── requirements.txt
 │   ├── .env.example
 │   └── Dockerfile
-├── src/                            # Preserved Existing Frontend (No disruption)
-│   ├── components/
-│   ├── layouts/
-│   ├── pages/
-│   ├── services/                   # Progressive migration: mockData -> api client
-│   ├── stores/                     # Zustand state integrated with Axios
-│   ├── types/
-│   └── utils/
-├── package.json
-├── vite.config.ts
+├── web/                            # React, TypeScript, and Vite frontend
+│   ├── src/
+│   ├── index.html
+│   ├── package.json
+│   └── vite.config.ts
+├── mobile/                         # Expo mobile application
 ├── docker-compose.yml
 └── README.md
 ```
