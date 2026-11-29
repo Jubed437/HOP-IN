@@ -1,17 +1,21 @@
 from datetime import datetime, timezone
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from app.core.database import get_db
+from app.core.security import get_current_user_dep
 from app.models.ride import Ride
 from app.models.driver import Driver
 from app.models.user import User
 
 router = APIRouter()
+current_user_dep = get_current_user_dep()
 
 @router.get("/overview")
-async def get_admin_overview(db: AsyncSession = Depends(get_db)):
-    """Returns real platform telemetry from DB."""
+async def get_admin_overview(db: AsyncSession = Depends(get_db), current_user: dict = Depends(current_user_dep)):
+    """Returns real platform telemetry from DB. Admin only."""
+    if current_user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required")
     today_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
 
     active_rides = await db.execute(

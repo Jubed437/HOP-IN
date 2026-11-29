@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 
+type FilterKey = keyof Omit<CarpoolFilterState, 'setFilter' | 'resetFilters'>;
+
 interface CarpoolFilterState {
   fromCity: string;
   toCity: string;
@@ -7,7 +9,7 @@ interface CarpoolFilterState {
   seats: number;
   instantBookingOnly: boolean;
   maxPrice: number;
-  setFilter: (key: keyof Omit<CarpoolFilterState, 'setFilter' | 'resetFilters'>, value: any) => void;
+  setFilter: (key: FilterKey, value: CarpoolFilterState[FilterKey]) => void;
   resetFilters: () => void;
 }
 

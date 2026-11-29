@@ -1,6 +1,7 @@
 from typing import Optional, List
-from datetime import datetime
+from datetime import datetime, timezone
 from pydantic import BaseModel, ConfigDict, field_validator
+
 
 class CarpoolCreate(BaseModel):
     origin_city: str
@@ -17,14 +18,37 @@ class CarpoolCreate(BaseModel):
     instant_booking: bool = True
     amenities: str = "ac,music,luggage"
 
+    @field_validator("total_seats")
+    @classmethod
+    def validate_seats(cls, v: int) -> int:
+        if v < 1 or v > 6:
+            raise ValueError("total_seats must be between 1 and 6")
+        return v
+
+    @field_validator("price_per_seat")
+    @classmethod
+    def validate_price(cls, v: float) -> float:
+        if v <= 0:
+            raise ValueError("price_per_seat must be greater than 0")
+        return v
+
+    @field_validator("departure_time")
+    @classmethod
+    def validate_departure(cls, v: datetime) -> datetime:
+        if v.tzinfo is None:
+            v = v.replace(tzinfo=timezone.utc)
+        if v <= datetime.now(timezone.utc):
+            raise ValueError("departure_time must be in the future")
+        return v
+
 class CarpoolResponse(BaseModel):
     id: str
     driver_id: str
-    driver_name: Optional[str] = "Sanjay Hegde"
-    driver_avatar: Optional[str] = "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=250"
-    driver_rating: Optional[float] = 4.9
-    car_model: Optional[str] = "Honda City (Silver)"
-    car_plate_number: Optional[str] = "KA 03 MN 4591"
+    driver_name: Optional[str] = None
+    driver_avatar: Optional[str] = None
+    driver_rating: Optional[float] = None
+    car_model: Optional[str] = None
+    car_plate_number: Optional[str] = None
     origin_city: str
     origin_address: str
     destination_city: str

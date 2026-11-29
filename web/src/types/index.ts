@@ -43,22 +43,24 @@ export interface CityRideOption {
 
 export interface CarpoolRide {
   id: string;
-  driverId: string;
-  driverName: string;
-  driverAvatar: string;
-  driverRating: number;
-  driverTotalRides: number;
-  carModel: string;
-  carPlateNumber: string;
-  origin: LocationPoint;
-  destination: LocationPoint;
-  departureTime: string;
-  estimatedArrival: string;
-  availableSeats: number;
-  totalSeats: number;
-  pricePerSeat: number;
-  amenities: ('ac' | 'music' | 'luggage' | 'pets_allowed' | 'no_smoking')[];
-  instantBooking: boolean;
+  driver_id: string;
+  driver_name: string | null;
+  driver_avatar: string | null;
+  driver_rating: number | null;
+  car_model: string | null;
+  car_plate_number: string | null;
+  origin_city: string;
+  origin_address: string;
+  destination_city: string;
+  destination_address: string;
+  departure_time: string;
+  estimated_arrival: string | null;
+  available_seats: number;
+  total_seats: number;
+  price_per_seat: number;
+  amenities: string[];
+  instant_booking: boolean;
+  status: string;
 }
 
 export interface Booking {

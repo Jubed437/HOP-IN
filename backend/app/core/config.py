@@ -21,20 +21,19 @@ class Settings(BaseSettings):
         "http://localhost:19006",
         "http://10.0.2.2:8000",
         "exp://localhost:19000",
-        "*",
     ]
 
     # JWT Security
-    SECRET_KEY: str = "gohop-super-secure-jwt-secret-key-change-in-production-2026"
+    SECRET_KEY: str
     ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 1440  # 24 hours for dev comfort
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 1440
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
 
     # Database
     POSTGRES_SERVER: str = "localhost"
     POSTGRES_PORT: int = 5432
     POSTGRES_USER: str = "postgres"
-    POSTGRES_PASSWORD: str = "password"
+    POSTGRES_PASSWORD: str
     POSTGRES_DB: str = "gohop_db"
     
     # Defaults to SQLite if postgres is not yet spun up

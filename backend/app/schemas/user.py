@@ -1,5 +1,7 @@
 from typing import Optional, List
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator
+
+VALID_ROLES = {"passenger", "driver", "admin"}
 
 class UserBase(BaseModel):
     phone: Optional[str] = None
@@ -45,7 +47,14 @@ class OtpVerifyRequest(BaseModel):
     otp: str
 
 class DemoLoginRequest(BaseModel):
-    role: str  # passenger, driver, admin
+    role: str
+
+    @field_validator("role")
+    @classmethod
+    def validate_role(cls, v: str) -> str:
+        if v not in VALID_ROLES:
+            raise ValueError(f"role must be one of {VALID_ROLES}")
+        return v
 
 class NeonSessionRequest(BaseModel):
     name: str

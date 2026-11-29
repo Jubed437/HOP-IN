@@ -17,7 +17,8 @@ async def get_user_history(db: AsyncSession = Depends(get_db), current_user: dic
 
     return [
         {
-            "id": r.ride_code,
+            "id": r.id,
+            "ride_code": r.ride_code,
             "type": f"City Ride ({r.vehicle_type.replace('_', ' ').title()})",
             "origin": r.pickup_address,
             "destination": r.dropoff_address,

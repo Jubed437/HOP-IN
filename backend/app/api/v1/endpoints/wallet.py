@@ -33,6 +33,12 @@ async def request_payout(payload: PayoutRequest, db: AsyncSession = Depends(get_
     if not driver:
         raise HTTPException(status_code=404, detail="Driver record not found")
 
+    wallet_stmt = select(Wallet).where(Wallet.user_id == current_user["user_id"])
+    wallet_result = await db.execute(wallet_stmt)
+    wallet = wallet_result.scalar_one_or_none()
+    if not wallet or float(wallet.balance) < payload.amount:
+        raise HTTPException(status_code=400, detail="Insufficient wallet balance")
+
     payout = DriverPayout(
         driver_id=driver.id,
         amount=payload.amount,
@@ -41,6 +47,7 @@ async def request_payout(payload: PayoutRequest, db: AsyncSession = Depends(get_
         reference_no=f"UPI{uuid.uuid4().hex[:8].upper()}",
     )
     db.add(payout)
+    wallet.balance = float(wallet.balance) - payload.amount
     await db.commit()
     await db.refresh(payout)
     return PayoutResponse(

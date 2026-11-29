@@ -184,7 +184,7 @@ async def register_user(payload: UserCreate, db: AsyncSession = Depends(get_db))
         phone=payload.phone,
         email=payload.email,
         role=payload.role,
-        is_verified=True,
+        is_verified=False,
     )
     if payload.password:
         user.hashed_password = get_password_hash(payload.password)

@@ -46,9 +46,11 @@ async def publish_carpool(payload: CarpoolCreate, db: AsyncSession = Depends(get
     stmt = select(Driver).where(Driver.user_id == current_user["user_id"])
     result = await db.execute(stmt)
     driver = result.scalar_one_or_none()
+    if not driver or driver.verification_status != "approved":
+        raise HTTPException(status_code=403, detail="Only approved drivers can publish carpool rides")
 
     carpool = CarpoolRide(
-        driver_id=driver.id if driver else "drv_default_01",
+        driver_id=driver.id,
         origin_city=payload.origin_city,
         origin_address=payload.origin_address,
         destination_city=payload.destination_city,
@@ -64,9 +66,7 @@ async def publish_carpool(payload: CarpoolCreate, db: AsyncSession = Depends(get
     db.add(carpool)
     await db.commit()
     await db.refresh(carpool)
-    res = CarpoolResponse.model_validate(carpool)
-    res.amenities = [a.strip() for a in carpool.amenities.split(",") if a.strip()]
-    return res
+    return CarpoolResponse.model_validate(carpool)
 
 @router.post("/{carpool_id}/book", response_model=CarpoolBookingResponse)
 async def book_carpool_seat(carpool_id: str, payload: CarpoolBookingCreate, db: AsyncSession = Depends(get_db), current_user: dict = Depends(current_user_dep)):

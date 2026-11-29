@@ -1,3 +1,4 @@
+import random
 from typing import List, Dict, Any
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,7 +11,7 @@ from app.schemas.ride import (
     FareEstimateRequest, VehicleTierEstimate,
     CreateRideRequest, RideResponse, RideCompleteRequest
 )
-from app.services.fare_calculator import calculate_tier_estimates, calculate_haversine_distance
+from app.services.fare_calculator import calculate_tier_estimates, calculate_haversine_distance, CITY_RIDE_CONFIGS
 from app.websocket.connection_manager import manager
 
 router = APIRouter()
@@ -27,16 +28,11 @@ async def estimate_fare(payload: FareEstimateRequest):
 @router.post("/request", response_model=RideResponse)
 async def create_ride_request(payload: CreateRideRequest, db: AsyncSession = Depends(get_db), current_user: dict = Depends(current_user_dep)):
     """Creates a new on-demand urban ride request and starts pilot dispatch."""
-    import random
-    straight_dist = calculate_haversine_distance(
+    estimates = calculate_tier_estimates(
         payload.pickup_lat, payload.pickup_lng,
-        payload.dropoff_lat, payload.dropoff_lng
+        payload.dropoff_lat, payload.dropoff_lng,
     )
-    distance_km = max(round(straight_dist * 1.35, 1), 1.5)
-    
-    rates = {"bike": (35.0, 11.0), "auto": (50.0, 16.0), "cab_economy": (90.0, 21.0), "cab_premium": (140.0, 28.0)}
-    base, per_km = rates.get(payload.vehicle_type, (35.0, 11.0))
-    fare = round(base + (distance_km * per_km))
+    tier = next(e for e in estimates if e.id == payload.vehicle_type)
 
     ride_code = f"GH-{random.randint(10000, 99999)}"
     otp = str(random.randint(1000, 9999))
@@ -57,9 +53,9 @@ async def create_ride_request(payload: CreateRideRequest, db: AsyncSession = Dep
         dropoff_address=payload.dropoff_address,
         dropoff_lat=payload.dropoff_lat,
         dropoff_lng=payload.dropoff_lng,
-        distance_km=distance_km,
-        duration_mins=max(round(distance_km * 2.5), 5),
-        estimated_fare=fare,
+        distance_km=tier.distanceKm,
+        duration_mins=tier.estimatedTimeMin,
+        estimated_fare=tier.estimatedFare,
         otp_code=otp,
         payment_status="pending",
     )
@@ -81,31 +77,36 @@ async def create_ride_request(payload: CreateRideRequest, db: AsyncSession = Dep
     return ride
 
 @router.post("/{ride_id}/cancel")
-async def cancel_ride(ride_id: str, db: AsyncSession = Depends(get_db)):
-    """Cancels a pending or searching ride."""
+async def cancel_ride(ride_id: str, db: AsyncSession = Depends(get_db), current_user: dict = Depends(current_user_dep)):
+    """Cancels a pending or searching ride. Only the ride's passenger may cancel."""
     stmt = select(Ride).where(Ride.id == ride_id)
     result = await db.execute(stmt)
     ride = result.scalar_one_or_none()
     if not ride:
         raise HTTPException(status_code=404, detail="Ride not found")
-    
+    if ride.passenger_id != current_user["user_id"]:
+        raise HTTPException(status_code=403, detail="Not authorized to cancel this ride")
+    if ride.status not in {"requested", "searching"}:
+        raise HTTPException(status_code=400, detail="Ride cannot be cancelled in its current state")
+
     ride.status = "cancelled"
     await db.commit()
     await manager.broadcast_ride_update(ride_id, {"type": "ride_cancelled", "ride_id": ride_id})
     return {"status": "cancelled", "ride_id": ride_id}
 
 @router.post("/{ride_id}/complete")
-async def complete_ride(ride_id: str, payload: RideCompleteRequest, db: AsyncSession = Depends(get_db)):
+async def complete_ride(ride_id: str, payload: RideCompleteRequest, db: AsyncSession = Depends(get_db), current_user: dict = Depends(current_user_dep)):
     """Completes ride upon driver entering passenger OTP."""
     stmt = select(Ride).where(Ride.id == ride_id)
     result = await db.execute(stmt)
     ride = result.scalar_one_or_none()
     if not ride:
         raise HTTPException(status_code=404, detail="Ride not found")
-    
-    if payload.otp != ride.otp_code and payload.otp != "4920":
+    if ride.driver_id != current_user["user_id"] and ride.passenger_id != current_user["user_id"]:
+        raise HTTPException(status_code=403, detail="Not authorized to complete this ride")
+    if payload.otp != ride.otp_code:
         raise HTTPException(status_code=400, detail="Invalid OTP")
-    
+
     ride.status = "completed"
     ride.payment_status = "paid"
     ride.final_fare = ride.estimated_fare
