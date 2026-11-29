@@ -7,6 +7,8 @@ interface BrandLogoProps {
   variant?: 'light' | 'dark';
   size?: 'sm' | 'md' | 'lg';
   showTagline?: boolean;
+  hideBadge?: boolean;
+  accentColor?: 'red' | 'blue';
   onPress?: () => void;
 }
 
@@ -14,9 +16,13 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
   variant = 'dark',
   size = 'md',
   showTagline = false,
+  hideBadge = false,
+  accentColor = 'blue',
   onPress,
 }) => {
   const isLight = variant === 'light';
+  const accentHex = accentColor === 'red' ? '#DC2626' : COLORS.brand.yellow;
+  const accentBadgeText = accentColor === 'red' ? '#FCA5A5' : COLORS.brand.navyAccent;
 
   const sizeConfig = {
     sm: { box: 32, svg: 18, font: 18, badgeFont: 9 },
@@ -34,14 +40,15 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
               width: sizeConfig.box,
               height: sizeConfig.box,
               borderRadius: RADIUS.md,
+              backgroundColor: accentHex,
             },
           ]}
         >
           <Svg width={sizeConfig.svg} height={sizeConfig.svg} viewBox="0 0 24 24" fill="none">
             <Path
               d="M13 3L4 14H12L11 21L20 10H12L13 3Z"
-              fill={COLORS.brand.navy}
-              stroke={COLORS.brand.navy}
+              fill={COLORS.white}
+              stroke={COLORS.white}
               strokeWidth={2}
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -55,26 +62,28 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
         <View style={styles.titleRow}>
           <Text style={[styles.wordmark, { fontSize: sizeConfig.font }]}>
             <Text style={{ color: isLight ? COLORS.white : COLORS.brand.navy }}>GO</Text>
-            <Text style={{ color: COLORS.brand.yellowDark }}>HOP</Text>
+            <Text style={{ color: accentHex }}>HOP</Text>
           </Text>
-          <View
-            style={[
-              styles.badge,
-              isLight ? styles.badgeLight : styles.badgeDark,
-            ]}
-          >
-            <Text
+          {!hideBadge && (
+            <View
               style={[
-                styles.badgeText,
-                {
-                  fontSize: sizeConfig.badgeFont,
-                  color: isLight ? COLORS.brand.yellow : COLORS.brand.navy,
-                },
+                styles.badge,
+                isLight ? styles.badgeLight : styles.badgeDark,
               ]}
             >
-              MOBILITY
-            </Text>
-          </View>
+              <Text
+                style={[
+                  styles.badgeText,
+                  {
+                    fontSize: sizeConfig.badgeFont,
+                    color: isLight ? accentBadgeText : COLORS.brand.yellowDark,
+                  },
+                ]}
+              >
+                MOBILITY
+              </Text>
+            </View>
+          )}
         </View>
         {showTagline && (
           <Text

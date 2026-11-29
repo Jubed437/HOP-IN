@@ -79,7 +79,7 @@ export const SimulatedMap: React.FC<SimulatedMapProps> = ({
       {/* Dropoff Pin */}
       <View style={[styles.pinWrap, { right: 36, top: 100 }]}>
         <View style={[styles.pinCircle, { backgroundColor: COLORS.brand.yellow }]}>
-          <Text style={[styles.pinLetter, { color: COLORS.brand.navy }]}>B</Text>
+          <Text style={[styles.pinLetter, { color: COLORS.white }]}>B</Text>
         </View>
         <View style={styles.pinLabel}>
           <Text style={styles.pinLabelText}>Dropoff</Text>

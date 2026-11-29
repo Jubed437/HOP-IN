@@ -5,6 +5,7 @@ export type PassengerTabParamList = {
   CarpoolSearch: undefined;
   RideHistory: undefined;
   SafetyTab: undefined;
+  ProfileTab: undefined;
 };
 
 export type DriverTabParamList = {
@@ -15,6 +16,8 @@ export type DriverTabParamList = {
 
 export type RootStackParamList = {
   Landing: undefined;
+  IntercityPool: undefined;
+  Profile: undefined;
   Safety: undefined;
   Login: undefined;
   Register: undefined;

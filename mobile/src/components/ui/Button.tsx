@@ -44,7 +44,7 @@ export const Button: React.FC<ButtonProps> = ({
   const variantStyles: Record<ButtonVariant, { container: ViewStyle; text: TextStyle }> = {
     primary: {
       container: { backgroundColor: COLORS.brand.yellow, ...SHADOWS.glow },
-      text: { color: COLORS.brand.navy },
+      text: { color: COLORS.white },
     },
     default: {
       container: { backgroundColor: COLORS.brand.navy },

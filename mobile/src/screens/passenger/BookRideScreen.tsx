@@ -1,30 +1,39 @@
 import React from 'react';
 import {
   ActivityIndicator,
+  Alert,
+  Linking,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { MapPin, Navigation, XCircle } from 'lucide-react-native';
+import Svg, { Circle, Line, Path, Rect } from 'react-native-svg';
+import {
+  ArrowLeft,
+  CheckCircle2,
+  LocateFixed,
+  MapPin,
+  MessageSquare,
+  Navigation,
+  PhoneCall,
+  Star,
+  XCircle,
+} from 'lucide-react-native';
 import { RootStackParamList } from '../../navigation/types';
-import { HeaderBar } from '../../components/common/HeaderBar';
-import { SimulatedMap } from '../../components/common/SimulatedMap';
-import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
-import { Card } from '../../components/ui/Card';
-import { Input } from '../../components/ui/Input';
 import { estimateFare } from '../../services/api';
 import { CITY_RIDE_OPTIONS } from '../../services/mockData';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useRideStore } from '../../stores/useRideStore';
 import { CityRideType } from '../../types';
 import { formatCurrency } from '../../utils/formatters';
-import { COLORS, RADIUS } from '../../theme/tokens';
+import { COLORS, RADIUS, SHADOWS } from '../../theme/tokens';
 
 type NavProp = NativeStackNavigationProp<RootStackParamList>;
 
@@ -37,7 +46,7 @@ const VEHICLE_EMOJI: Record<string, string> = {
 
 export const BookRideScreen: React.FC = () => {
   const navigation = useNavigation<NavProp>();
-  const { loginAs, logout } = useAuthStore();
+  const { loginAs } = useAuthStore();
   const {
     pickup,
     dropoff,
@@ -52,11 +61,17 @@ export const BookRideScreen: React.FC = () => {
   } = useRideStore();
 
   const [pickupText, setPickupText] = React.useState(
-    pickup?.address || 'MG Road Metro, Bengaluru'
+    pickup?.address || 'Indiranagar, Bengaluru'
   );
   const [dropoffText, setDropoffText] = React.useState(
-    dropoff?.address || 'Koramangala 5th Block'
+    dropoff?.address || 'Whitefield Tech Park'
   );
+
+  React.useEffect(() => {
+    if (pickup?.address) setPickupText(pickup.address);
+    if (dropoff?.address) setDropoffText(dropoff.address);
+  }, [pickup?.address, dropoff?.address]);
+
   const [fareMap, setFareMap] = React.useState<Record<CityRideType, number>>({
     bike: 0,
     auto: 0,
@@ -65,24 +80,29 @@ export const BookRideScreen: React.FC = () => {
   });
   const [faresLoading, setFaresLoading] = React.useState(false);
 
-  const loadFares = React.useCallback(async (pLat: number, pLng: number, dLat: number, dLng: number) => {
-    setFaresLoading(true);
-    try {
-      const estimates: any[] = await estimateFare({
-        pickup: { address: pickupText, lat: pLat, lng: pLng },
-        dropoff: { address: dropoffText, lat: dLat, lng: dLng },
-      });
-      if (Array.isArray(estimates) && estimates.length > 0) {
-        const map: Record<string, number> = {};
-        estimates.forEach((e: any) => { map[e.vehicle_type || e.id] = e.estimatedFare ?? e.estimated_fare; });
-        setFareMap((prev) => ({ ...prev, ...map }));
+  const loadFares = React.useCallback(
+    async (pLat: number, pLng: number, dLat: number, dLng: number) => {
+      setFaresLoading(true);
+      try {
+        const estimates = (await estimateFare({
+          pickup: { address: pickupText, lat: pLat, lng: pLng },
+          dropoff: { address: dropoffText, lat: dLat, lng: dLng },
+        })) as any[];
+        if (Array.isArray(estimates) && estimates.length > 0) {
+          const map: Record<string, number> = {};
+          estimates.forEach((e: any) => {
+            map[e.vehicle_type || e.id] = e.estimatedFare ?? e.estimated_fare;
+          });
+          setFareMap((prev) => ({ ...prev, ...map }));
+        }
+      } catch {
+        // Keep default fares
+      } finally {
+        setFaresLoading(false);
       }
-    } catch {
-      // keep default fares from CITY_RIDE_OPTIONS
-    } finally {
-      setFaresLoading(false);
-    }
-  }, [pickupText, dropoffText]);
+    },
+    [pickupText, dropoffText]
+  );
 
   React.useEffect(() => {
     loadFares(12.9756, 77.6066, 12.9352, 77.6245);
@@ -92,7 +112,10 @@ export const BookRideScreen: React.FC = () => {
     CITY_RIDE_OPTIONS.find((o) => o.id === selectedRideType) || CITY_RIDE_OPTIONS[0];
 
   const handleConfirm = () => {
-    const pLat = 12.9756, pLng = 77.6066, dLat = 12.9352, dLng = 77.6245;
+    const pLat = 12.9756;
+    const pLng = 77.6066;
+    const dLat = 12.9352;
+    const dLng = 77.6245;
     setPickup({ address: pickupText, city: 'Bengaluru', lat: pLat, lng: pLng });
     setDropoff({ address: dropoffText, city: 'Bengaluru', lat: dLat, lng: dLng });
     loadFares(pLat, pLng, dLat, dLng);
@@ -101,210 +124,469 @@ export const BookRideScreen: React.FC = () => {
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
-      <HeaderBar
-        roleLabel="Passenger"
-        rightActionLabel="Driver Mode"
-        onRightAction={() => {
-          loginAs('driver');
-          navigation.reset({ index: 0, routes: [{ name: 'DriverTabs' }] });
-        }}
-        onLogoPress={() => navigation.navigate('Landing')}
-        onLogout={() => {
-          logout();
-          navigation.reset({ index: 0, routes: [{ name: 'Login' }] });
-        }}
-      />
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={styles.scroll}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={styles.innerContainer}>
+          {/* Full-bleed Dark Navy & Gold Street Map Canvas */}
+          <View style={styles.mapContainer}>
+            <Svg
+              style={StyleSheet.absoluteFill}
+              viewBox="0 0 400 380"
+              preserveAspectRatio="xMidYMid slice"
+            >
+              <Rect width="400" height="380" fill="#0B132B" />
+              {/* City blocks & golden-amber arterial roads */}
+              <Line x1="0" y1="55" x2="400" y2="95" stroke="#1E293B" strokeWidth="3" />
+              <Line x1="0" y1="125" x2="400" y2="100" stroke="#B45309" strokeWidth="2.2" strokeOpacity="0.6" />
+              <Line x1="0" y1="195" x2="400" y2="235" stroke="#1E293B" strokeWidth="3" />
+              <Line x1="0" y1="295" x2="400" y2="265" stroke="#B45309" strokeWidth="2.2" strokeOpacity="0.55" />
+              <Line x1="65" y1="0" x2="95" y2="380" stroke="#B45309" strokeWidth="2" strokeOpacity="0.55" />
+              <Line x1="175" y1="0" x2="155" y2="380" stroke="#1E293B" strokeWidth="3" />
+              <Line x1="285" y1="0" x2="315" y2="380" stroke="#B45309" strokeWidth="2" strokeOpacity="0.55" />
+              <Line x1="355" y1="0" x2="335" y2="380" stroke="#1E293B" strokeWidth="2.5" />
+              {/* Glowing Teal Active Route */}
+              <Path
+                d="M 190 175 L 190 235 L 255 235 L 255 315"
+                fill="none"
+                stroke="#14B8A6"
+                strokeWidth="5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <Circle cx="190" cy="175" r="8" fill="#14B8A6" />
+              <Circle cx="255" cy="315" r="7" fill="#38BDF8" />
+            </Svg>
 
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        {/* Simulated Live Map & Status Card */}
-        <Card noPadding style={styles.mapCard}>
-          <SimulatedMap
-            rideType={selectedRideType}
-            isSearching={status === 'searching'}
-          />
-          <View style={styles.statusBody}>
-            {status === 'idle' ? (
-              <View style={styles.idleBox}>
-                <Text style={styles.idleTitle}>Ready for your trip?</Text>
-                <Text style={styles.idleSub}>
-                  Select your vehicle type below and confirm to match with nearby pilots.
+            {/* Floating Top Overlay Bar */}
+            <View style={styles.mapTopBar}>
+              <TouchableOpacity
+                onPress={() => navigation.navigate('Landing')}
+                style={styles.mapFloatBtn}
+                activeOpacity={0.85}
+              >
+                <ArrowLeft size={16} color="#F8FAFC" />
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={() => {
+                  loginAs('driver');
+                  navigation.reset({ index: 0, routes: [{ name: 'DriverTabs' }] });
+                }}
+                style={styles.mapModePill}
+                activeOpacity={0.85}
+              >
+                <Text style={styles.mapModeText}>Driver Mode</Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Centered GOHOP Pin Marker */}
+            <View style={styles.centerPinWrap}>
+              <View style={styles.centerPin}>
+                <Text style={styles.centerPinG}>G</Text>
+                <Text style={styles.centerPinBrand}>GOHOP</Text>
+              </View>
+            </View>
+
+            {/* Map Bottom Row: ETA + Locate Button */}
+            <View style={styles.mapBottomBar}>
+              <View style={styles.etaBadge}>
+                <Text style={styles.etaBadgeText}>
+                  {pickupText.split(',')[0]} → {dropoffText.split(',')[0]} • 18 mins
                 </Text>
               </View>
+              <TouchableOpacity style={styles.locateBtn} activeOpacity={0.8}>
+                <LocateFixed size={18} color="#E2E8F0" />
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          {/* Overlapping Verified Captain Card (active ride) */}
+          <View style={styles.sheetOverlap}>
+            {status !== 'idle' ? (
+              <View style={styles.captainCard}>
+                <View style={styles.captainHeaderRow}>
+                  <View style={styles.captainAvatarWrap}>
+                    <View style={styles.captainAvatar}>
+                      <Text style={styles.captainInitials}>VS</Text>
+                    </View>
+                    <View style={styles.verifiedBadgeDot}>
+                      <CheckCircle2 size={16} color="#FFFFFF" fill="#10B981" />
+                    </View>
+                  </View>
+
+                  <View style={styles.captainInfo}>
+                    <Text style={styles.captainTitle}>Verified Captain</Text>
+                    <View style={styles.starsRow}>
+                      {[1, 2, 3, 4, 5].map((s) => (
+                        <Star key={s} size={13} color="#0F172A" fill="#0F172A" />
+                      ))}
+                      <Text style={styles.captainSubName}> • Vikram Singh</Text>
+                    </View>
+                    <Text style={styles.plateText}>KA 05 MN 4821</Text>
+                    <View style={styles.pinPill}>
+                      <MapPin size={12} color="#FFFFFF" />
+                      <Text style={styles.pinPillText}>PIN {otpCode}</Text>
+                    </View>
+                  </View>
+                </View>
+
+                <View style={styles.captainActions}>
+                  <TouchableOpacity
+                    style={styles.captainActionBtn}
+                    onPress={() => Linking.openURL('tel:+919811122334').catch(() => null)}
+                  >
+                    <PhoneCall size={18} color={COLORS.brand.navy} />
+                    <Text style={styles.captainActionText}>Call Captain</Text>
+                  </TouchableOpacity>
+
+                  <View style={styles.actionDivider} />
+
+                  <TouchableOpacity
+                    style={styles.captainActionBtn}
+                    onPress={() =>
+                      Alert.alert('Message Captain', 'Vikram Singh is on the way to your pickup.')
+                    }
+                  >
+                    <MessageSquare size={18} color={COLORS.brand.navy} />
+                    <Text style={styles.captainActionText}>Message Captain</Text>
+                  </TouchableOpacity>
+                </View>
+
+                <TouchableOpacity
+                  onPress={cancelRide}
+                  style={styles.cancelLinkBtn}
+                  activeOpacity={0.8}
+                >
+                  <XCircle size={15} color={COLORS.semantic.destructive} />
+                  <Text style={styles.cancelLinkText}>Cancel Ride Request</Text>
+                </TouchableOpacity>
+              </View>
             ) : (
-              <View style={styles.searchingWrap}>
-                <View style={styles.searchingTop}>
-                  <ActivityIndicator size="small" color={COLORS.brand.yellowDark} />
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.searchingTitle}>Contacting nearby pilots...</Text>
-                    <Text style={styles.searchingSub}>
-                      Matched with a top-rated pilot near your pickup
-                    </Text>
+              /* Idle State: Clean Route & Vehicle Selection Sheet */
+              <View style={styles.bookingSheet}>
+                <View style={styles.inputsWrap}>
+                  <View style={styles.inputPill}>
+                    <MapPin size={16} color={COLORS.brand.green} />
+                    <TextInput
+                      value={pickupText}
+                      onChangeText={setPickupText}
+                      placeholder="Pickup location"
+                      placeholderTextColor={COLORS.slate[400]}
+                      style={styles.pillInput}
+                    />
+                  </View>
+
+                  <View style={styles.inputPill}>
+                    <Navigation size={16} color="#2563EB" />
+                    <TextInput
+                      value={dropoffText}
+                      onChangeText={setDropoffText}
+                      placeholder="Destination"
+                      placeholderTextColor={COLORS.slate[400]}
+                      style={styles.pillInput}
+                    />
                   </View>
                 </View>
 
-                <View style={styles.pilotBox}>
-                  <View style={styles.pilotLeft}>
-                    <View style={styles.pilotAvatar}>
-                      <Text style={styles.pilotInitials}>VS</Text>
-                    </View>
-                    <View>
-                      <Text style={styles.pilotLabel}>MATCHED PILOT</Text>
-                      <Text style={styles.pilotName}>Vikram Singh</Text>
-                      <Text style={styles.pilotRating}>★ 4.88 • 850+ rides</Text>
-                    </View>
-                  </View>
-
-                  <View style={{ alignItems: 'flex-end', gap: 3 }}>
-                    <Text style={styles.plateText}>KA 05 EQ 4192</Text>
-                    <Text style={styles.modelText}>Bajaj Pulsar 150</Text>
-                    <Badge variant="success">OTP: {otpCode}</Badge>
-                  </View>
+                <View style={styles.vehicleList}>
+                  {CITY_RIDE_OPTIONS.map((opt) => {
+                    const isSelected = opt.id === selectedRideType;
+                    const fare = fareMap[opt.id] || opt.basePrice + 35;
+                    return (
+                      <TouchableOpacity
+                        key={opt.id}
+                        activeOpacity={0.85}
+                        onPress={() => setSelectedRideType(opt.id)}
+                        style={[styles.vehicleItem, isSelected && styles.vehicleItemSelected]}
+                      >
+                        <View style={styles.vehicleLeft}>
+                          <View style={styles.vehicleIconBox}>
+                            <Text style={styles.vehicleEmoji}>{VEHICLE_EMOJI[opt.id] || '🚗'}</Text>
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <View style={styles.vehicleTitleRow}>
+                              <Text style={styles.vehicleTitle}>{opt.title}</Text>
+                              <Text style={styles.vehicleEta}>{opt.estimatedTimeMin}m</Text>
+                            </View>
+                            <Text style={styles.vehicleDesc} numberOfLines={1}>
+                              {opt.description}
+                            </Text>
+                          </View>
+                        </View>
+                        <View style={styles.vehicleRight}>
+                          {faresLoading ? (
+                            <ActivityIndicator size="small" color={COLORS.brand.navy} />
+                          ) : (
+                            <Text style={styles.vehiclePrice}>{formatCurrency(fare)}</Text>
+                          )}
+                        </View>
+                      </TouchableOpacity>
+                    );
+                  })}
                 </View>
+
+                <Button variant="primary" size="lg" fullWidth onPress={handleConfirm}>
+                  Confirm & Request {selectedOption.title}
+                </Button>
               </View>
             )}
           </View>
-        </Card>
-
-        {/* Booking Controls Card */}
-        <Card style={styles.bookingCard}>
-          <View style={styles.bookingHeader}>
-            <Text style={styles.bookingTitle}>Book Urban Ride</Text>
-            <Badge variant="yellow">Rapido Mode</Badge>
-          </View>
-
-          <Input
-            label="Pickup"
-            icon={<MapPin size={16} color={COLORS.brand.greenDark} />}
-            value={pickupText}
-            onChangeText={setPickupText}
-            editable={status === 'idle'}
-            placeholder="Enter pickup location"
-          />
-
-          <Input
-            label="Destination"
-            icon={<Navigation size={16} color={COLORS.semantic.amber500} />}
-            value={dropoffText}
-            onChangeText={setDropoffText}
-            editable={status === 'idle'}
-            placeholder="Enter dropoff location"
-          />
-
-          <Text style={styles.vehicleSectionLabel}>AVAILABLE VEHICLES</Text>
-          <View style={styles.vehicleList}>
-            {CITY_RIDE_OPTIONS.map((opt) => {
-              const isSelected = opt.id === selectedRideType;
-              const fare = fareMap[opt.id] || (opt.basePrice + 35);
-              return (
-                <TouchableOpacity
-                  key={opt.id}
-                  activeOpacity={0.85}
-                  disabled={status !== 'idle'}
-                  onPress={() => setSelectedRideType(opt.id)}
-                  style={[styles.vehicleItem, isSelected && styles.vehicleItemSelected]}
-                >
-                  <View style={styles.vehicleLeft}>
-                    <View style={styles.vehicleIconBox}>
-                      <Text style={styles.vehicleEmoji}>{VEHICLE_EMOJI[opt.id] || '🚗'}</Text>
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <View style={styles.vehicleTitleRow}>
-                        <Text style={styles.vehicleTitle}>{opt.title}</Text>
-                        <Text style={styles.vehicleEta}>{opt.estimatedTimeMin}m away</Text>
-                      </View>
-                      <Text style={styles.vehicleDesc} numberOfLines={2}>
-                        {opt.description}
-                      </Text>
-                    </View>
-                  </View>
-                  <View style={styles.vehicleRight}>
-                    {faresLoading ? (
-                      <ActivityIndicator size="small" color={COLORS.brand.navy} />
-                    ) : (
-                      <Text style={styles.vehiclePrice}>{formatCurrency(fare)}</Text>
-                    )}
-                    <Text style={styles.noSurge}>No surge</Text>
-                  </View>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-
-          {status === 'idle' ? (
-            <Button variant="primary" size="lg" fullWidth onPress={handleConfirm}>
-              Confirm & Request {selectedOption.title}
-            </Button>
-          ) : (
-            <Button
-              variant="destructive"
-              size="lg"
-              fullWidth
-              onPress={cancelRide}
-              leftIcon={<XCircle size={18} color={COLORS.white} />}
-            >
-              Cancel Ride Request
-            </Button>
-          )}
-        </Card>
+        </View>
       </ScrollView>
     </SafeAreaView>
   );
 };
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: COLORS.surface.background },
-  scroll: { padding: 16, gap: 16, paddingBottom: 28 },
-  mapCard: { overflow: 'hidden' },
-  statusBody: { padding: 16 },
-  idleBox: { alignItems: 'center', paddingVertical: 6, gap: 4 },
-  idleTitle: { fontSize: 15, fontWeight: '800', color: COLORS.brand.navy },
-  idleSub: { fontSize: 12, color: COLORS.slate[500], textAlign: 'center' },
-  searchingWrap: { gap: 12 },
-  searchingTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  searchingTitle: { fontSize: 14, fontWeight: '800', color: COLORS.brand.navy },
-  searchingSub: { fontSize: 12, color: COLORS.slate[500] },
-  pilotBox: {
+  safeArea: { flex: 1, backgroundColor: '#0B132B' },
+  scroll: { flexGrow: 1, backgroundColor: '#0B132B', paddingBottom: 24 },
+  innerContainer: { width: '100%', maxWidth: 640, alignSelf: 'center' },
+  mapContainer: {
+    height: 360,
+    overflow: 'hidden',
+    backgroundColor: '#0B132B',
+    position: 'relative',
+    justifyContent: 'space-between',
+    padding: 16,
+  },
+  mapTopBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: COLORS.slate[50],
-    borderWidth: 1,
-    borderColor: COLORS.slate[200],
-    borderRadius: RADIUS.lg,
-    padding: 12,
   },
-  pilotLeft: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  pilotAvatar: {
-    width: 44,
-    height: 44,
-    borderRadius: RADIUS.md,
-    backgroundColor: COLORS.brand.yellow,
+  mapFloatBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(15, 23, 42, 0.85)',
+    borderWidth: 1,
+    borderColor: '#334155',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  pilotInitials: { fontSize: 15, fontWeight: '800', color: COLORS.brand.navy },
-  pilotLabel: { fontSize: 10, fontWeight: '700', color: COLORS.slate[500] },
-  pilotName: { fontSize: 14, fontWeight: '800', color: COLORS.brand.navy },
-  pilotRating: { fontSize: 11, fontWeight: '600', color: COLORS.semantic.amber600 },
-  plateText: { fontSize: 12, fontWeight: '800', color: COLORS.slate[900] },
-  modelText: { fontSize: 11, color: COLORS.slate[500] },
-  bookingCard: { gap: 12 },
-  bookingHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  bookingTitle: { fontSize: 18, fontWeight: '800', color: COLORS.brand.navy },
-  vehicleSectionLabel: {
-    fontSize: 11,
+  mapModePill: {
+    backgroundColor: 'rgba(15, 23, 42, 0.85)',
+    borderWidth: 1,
+    borderColor: '#334155',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: RADIUS.full,
+  },
+  mapModeText: {
+    color: '#E2E8F0',
+    fontSize: 12,
     fontWeight: '700',
-    color: COLORS.slate[500],
-    letterSpacing: 0.5,
-    marginTop: 4,
+  },
+  centerPinWrap: {
+    alignItems: 'center',
+  },
+  centerPin: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: '#1E293B',
+    borderWidth: 2.5,
+    borderColor: '#F59E0B',
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...SHADOWS.premium,
+  },
+  centerPinG: {
+    fontSize: 20,
+    fontWeight: '900',
+    color: '#FBBF24',
+    lineHeight: 22,
+  },
+  centerPinBrand: {
+    fontSize: 8,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    letterSpacing: 0.6,
+  },
+  mapBottomBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 18,
+  },
+  etaBadge: {
+    backgroundColor: 'rgba(15, 23, 42, 0.88)',
+    borderWidth: 1,
+    borderColor: '#334155',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: RADIUS.full,
+    maxWidth: '80%',
+  },
+  etaBadgeText: {
+    color: '#E2E8F0',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  locateBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#1E293B',
+    borderWidth: 1,
+    borderColor: '#334155',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sheetOverlap: {
+    marginTop: -24,
+    paddingHorizontal: 14,
+  },
+  captainCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    padding: 18,
+    borderWidth: 2,
+    borderColor: '#14B8A6',
+    gap: 14,
+    ...SHADOWS.premium,
+  },
+  captainHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
+  captainAvatarWrap: {
+    position: 'relative',
+  },
+  captainAvatar: {
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    backgroundColor: '#0F766E',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  captainInitials: {
+    fontSize: 24,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  verifiedBadgeDot: {
+    position: 'absolute',
+    right: -2,
+    top: -2,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+  },
+  captainInfo: {
+    flex: 1,
+    gap: 3,
+  },
+  captainTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: COLORS.brand.navy,
+  },
+  starsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
+  captainSubName: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.slate[600],
+  },
+  plateText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.slate[700],
+  },
+  pinPill: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#0D9488',
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: RADIUS.full,
+    marginTop: 2,
+  },
+  pinPillText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  captainActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderTopWidth: 1,
+    borderTopColor: COLORS.slate[200],
+    paddingTop: 12,
+  },
+  captainActionBtn: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingVertical: 4,
+  },
+  captainActionText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.brand.navy,
+  },
+  actionDivider: {
+    width: 1,
+    height: 30,
+    backgroundColor: COLORS.slate[200],
+  },
+  cancelLinkBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 8,
+    borderRadius: RADIUS.full,
+    backgroundColor: '#FEF2F2',
+  },
+  cancelLinkText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.semantic.destructive,
+  },
+  bookingSheet: {
+    backgroundColor: '#1E293B',
+    borderRadius: 22,
+    padding: 16,
+    gap: 12,
+    borderWidth: 1,
+    borderColor: '#334155',
+  },
+  inputsWrap: { gap: 8 },
+  inputPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 8,
+  },
+  pillInput: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.brand.navy,
+    padding: 0,
   },
   vehicleList: { gap: 8 },
   vehicleItem: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    padding: 12,
-    borderRadius: RADIUS.lg,
+    padding: 11,
+    borderRadius: 14,
     borderWidth: 1.5,
     borderColor: COLORS.slate[200],
     backgroundColor: COLORS.white,
@@ -313,23 +595,22 @@ const styles = StyleSheet.create({
   vehicleItemSelected: {
     borderWidth: 2,
     borderColor: COLORS.brand.yellow,
-    backgroundColor: COLORS.semantic.amber50,
+    backgroundColor: COLORS.brand.yellowPale,
   },
   vehicleLeft: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
   vehicleIconBox: {
-    width: 40,
-    height: 40,
+    width: 38,
+    height: 38,
     borderRadius: RADIUS.md,
     backgroundColor: COLORS.slate[100],
     alignItems: 'center',
     justifyContent: 'center',
   },
-  vehicleEmoji: { fontSize: 20 },
+  vehicleEmoji: { fontSize: 19 },
   vehicleTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   vehicleTitle: { fontSize: 14, fontWeight: '800', color: COLORS.slate[900] },
-  vehicleEta: { fontSize: 10, fontWeight: '600', color: COLORS.slate[500] },
-  vehicleDesc: { fontSize: 11, color: COLORS.slate[500], marginTop: 2 },
+  vehicleEta: { fontSize: 11, fontWeight: '700', color: '#2563EB' },
+  vehicleDesc: { fontSize: 11, color: COLORS.slate[500], marginTop: 1 },
   vehicleRight: { alignItems: 'flex-end' },
   vehiclePrice: { fontSize: 15, fontWeight: '800', color: COLORS.brand.navy },
-  noSurge: { fontSize: 10, fontWeight: '700', color: COLORS.brand.greenDark },
 });
