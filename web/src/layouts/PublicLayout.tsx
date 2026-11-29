@@ -21,7 +21,7 @@ import {
 export const PublicLayout: React.FC = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
   const location = useLocation();
-  const { user, role, loginAs } = useAuthStore();
+  const { user } = useAuthStore();
 
   const navLinks = [
     { label: 'City Rides', path: '/passenger/book' },
@@ -43,25 +43,14 @@ export const PublicLayout: React.FC = () => {
           </div>
           <div className="flex items-center gap-4 text-xs font-medium">
             <div className="hidden sm:flex items-center gap-2 text-slate-400">
-              <span className="text-white">Role Preview:</span>
-              <button
-                onClick={() => loginAs('passenger')}
-                className={`px-2 py-0.5 rounded ${role === 'passenger' ? 'bg-brand-yellow text-brand-navy font-bold' : 'hover:text-white'}`}
-              >
-                Passenger
-              </button>
-              <button
-                onClick={() => loginAs('driver')}
-                className={`px-2 py-0.5 rounded ${role === 'driver' ? 'bg-brand-yellow text-brand-navy font-bold' : 'hover:text-white'}`}
-              >
-                Driver
-              </button>
-              <button
-                onClick={() => loginAs('admin')}
-                className={`px-2 py-0.5 rounded ${role === 'admin' ? 'bg-brand-yellow text-brand-navy font-bold' : 'hover:text-white'}`}
-              >
-                Admin
-              </button>
+              {user ? (
+                <span className="text-white">Signed in as {user.name}</span>
+              ) : (
+                <>
+                  <Link to="/auth/login" className="text-white hover:text-brand-yellow">Sign in</Link>
+                  <Link to="/auth/register" className="hover:text-brand-yellow">Create account</Link>
+                </>
+              )}
             </div>
             <Link to="/safety" className="hover:text-white flex items-center gap-1">
               <ShieldCheck className="w-3.5 h-3.5 text-brand-green" /> 24x7 Safety

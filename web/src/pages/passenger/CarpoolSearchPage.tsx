@@ -5,6 +5,7 @@ import { Badge } from '../../components/ui/badge';
 import { Input } from '../../components/ui/input';
 import { useCarpoolStore } from '../../stores/useCarpoolStore';
 import { fetchCarpoolRides } from '../../services/api';
+import { subscribeToCarpoolSearch } from '../../services/realtime';
 import { CarpoolRide } from '../../types';
 import { formatCurrency } from '../../utils/formatters';
 import {
@@ -26,20 +27,74 @@ export const CarpoolSearchPage: React.FC = () => {
   const [selectedRide, setSelectedRide] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
+  const [realtimeError, setRealtimeError] = React.useState<string | null>(null);
+  const [realtimeConnected, setRealtimeConnected] = React.useState(false);
 
   React.useEffect(() => {
-    const load = async () => {
+    let disposed = false;
+    let unsubscribe: (() => void) | undefined;
+    const params = { from_city: fromCity, to_city: toCity };
+
+    const refresh = async () => {
       try {
-        const data = await fetchCarpoolRides();
-        setRides(data);
-      } catch (e:any) {
-        setError(e.message || 'Failed to load carpool rides');
+        const data = await fetchCarpoolRides({
+          ...params,
+          seats,
+          instant_only: instantBookingOnly,
+        });
+        if (!disposed) {
+          setRides(data);
+          setError(null);
+        }
+      } catch (e) {
+        if (!disposed) {
+          setError(e instanceof Error ? e.message : 'Failed to load carpool rides');
+        }
       } finally {
-        setLoading(false);
+        if (!disposed) {
+          setLoading(false);
+        }
       }
     };
-    load();
-  }, []);
+
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        await refresh();
+        if (disposed) return;
+        try {
+          unsubscribe = await subscribeToCarpoolSearch(
+            params,
+            () => { void refresh(); },
+            (subscriptionError) => {
+              setRealtimeConnected(false);
+              setRealtimeError(subscriptionError.message);
+            },
+          );
+          if (!disposed) {
+            setRealtimeConnected(true);
+            setRealtimeError(null);
+          } else {
+            unsubscribe();
+          }
+        } catch (subscriptionError) {
+          if (!disposed) {
+            setRealtimeConnected(false);
+            setRealtimeError(
+              subscriptionError instanceof Error
+                ? subscriptionError.message
+                : 'Could not connect live ride updates',
+            );
+          }
+        }
+      })();
+    }, 250);
+
+    return () => {
+      disposed = true;
+      window.clearTimeout(timer);
+      unsubscribe?.();
+    };
+  }, [fromCity, toCity, seats, instantBookingOnly]);
 
   const filteredRides = rides.filter((ride) => {
     if (instantBookingOnly && !ride.instantBooking) return false;
@@ -144,10 +199,16 @@ export const CarpoolSearchPage: React.FC = () => {
 
         {/* Right Carpool Cards */}
         <div className="lg:col-span-9 space-y-4">
+          {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+          {loading && <p className="text-sm text-slate-500">Loading available carpools…</p>}
           <div className="flex items-center justify-between text-xs text-slate-500 px-1">
             <span>Showing {filteredRides.length} available highway carpools</span>
             <span className="font-semibold text-slate-700">Sort by: Earliest Departure</span>
           </div>
+          <p aria-live="polite" className={`text-xs ${realtimeConnected ? 'text-emerald-700' : 'text-slate-500'}`}>
+            {realtimeConnected ? 'Live ride updates connected' : 'Live ride updates unavailable'}
+            {realtimeError ? `: ${realtimeError}` : ''}
+          </p>
 
           {filteredRides.map((ride) => (
             <Card

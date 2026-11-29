@@ -1,7 +1,9 @@
-import os
-from typing import List, Union
-from pydantic import AnyHttpUrl, field_validator
+from pathlib import Path
+from typing import List, Optional
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+
 
 class Settings(BaseSettings):
     PROJECT_NAME: str = "GOHOP Mobility Engine"
@@ -37,7 +39,12 @@ class Settings(BaseSettings):
     
     # Defaults to SQLite if postgres is not yet spun up
     DATABASE_URL: str = "sqlite+aiosqlite:///./gohop.db"
-    SYNC_DATABASE_URL: str = "sqlite:///./gohop.db"
+    DATABASE_URL_UNPOOLED: Optional[str] = None
+    SYNC_DATABASE_URL: Optional[str] = None
+
+    # Neon Managed Auth
+    NEON_AUTH_BASE_URL: Optional[str] = None
+    NEON_AUTH_JWKS_URL: Optional[str] = None
 
     # Services
     PAYMENT_PROVIDER: str = "mock"
@@ -49,7 +56,11 @@ class Settings(BaseSettings):
     MSG91_SENDER_ID: str = "GOHOP"
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=(
+            PROJECT_ROOT / ".env.local",
+            PROJECT_ROOT / ".env",
+            PROJECT_ROOT / "backend" / ".env",
+        ),
         env_file_encoding="utf-8",
         case_sensitive=True,
         extra="allow",
