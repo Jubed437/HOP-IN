@@ -144,10 +144,7 @@ export const requestInstantPayout = async (amount: number, upiId: string) =>
 
 // Driver endpoints
 export const updateDriverDuty = async (isOnline: boolean, lat?: number, lng?: number) =>
-  safeCall(
-    () => api.patch('/drivers/duty', { is_online: isOnline, lat, lng }),
-    { driver_id: 'drv_01', is_online: isOnline }
-  );
+  safeCall(() => api.patch('/drivers/duty', { is_online: isOnline, lat, lng }));
 
 export const fetchDriverEarnings = async (): Promise<DriverEarningsSummary> =>
   safeCall(() => api.get('/drivers/earnings'));
@@ -159,14 +156,9 @@ export const fetchCarpoolRides = async (params?: {
   seats?: number;
   instant_only?: boolean;
 }): Promise<CarpoolRide[]> => {
-  try {
-    const response = await api.get('/carpools/search', { params });
-    const list = Array.isArray(response.data) ? response.data : [];
-    if (list.length === 0) return MOCK_CARPOOL_RIDES;
-    return list.map(normalizeCarpool);
-  } catch {
-    return MOCK_CARPOOL_RIDES;
-  }
+  const response = await api.get('/carpools/search', { params });
+  const list = Array.isArray(response.data) ? response.data : [];
+  return list.map(normalizeCarpool);
 };
 
 export const publishCarpoolRide = async (payload: {
@@ -179,46 +171,12 @@ export const publishCarpoolRide = async (payload: {
   price_per_seat: number;
   instant_booking?: boolean;
 }) => {
-  try {
-    const response = await api.post('/carpools/publish', payload);
-    return normalizeCarpool(response.data);
-  } catch {
-    return {
-      id: `cp_${Date.now()}`,
-      driverId: 'usr_drv_01',
-      driverName: 'Vikram Singh',
-      driverAvatar:
-        'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=250',
-      driverRating: 4.88,
-      driverTotalRides: 630,
-      carModel: 'Tata Nexon EV',
-      carPlateNumber: 'KA 05 EQ 4192',
-      origin: { city: payload.origin_city, address: payload.origin_address },
-      destination: { city: payload.destination_city, address: payload.destination_address },
-      departureTime: 'Scheduled Today',
-      estimatedArrival: 'Later Today',
-      availableSeats: payload.total_seats,
-      totalSeats: payload.total_seats,
-      pricePerSeat: payload.price_per_seat,
-      amenities: ['ac', 'music', 'luggage'] as CarpoolAmenity[],
-      instantBooking: payload.instant_booking ?? true,
-    };
-  }
+  const response = await api.post('/carpools/publish', payload);
+  return normalizeCarpool(response.data);
 };
 
 export const bookCarpoolSeat = async (carpoolId: string, seatsCount = 1) =>
-  safeCall(
-    () => api.post(`/carpools/${carpoolId}/book`, { seats_count: seatsCount }),
-    {
-      id: `cpb_${Date.now()}`,
-      carpool_ride_id: carpoolId,
-      passenger_id: 'usr_pass_01',
-      seats_booked: seatsCount,
-      total_price: 420 * seatsCount,
-      booking_status: 'confirmed',
-      created_at: new Date().toISOString(),
-    }
-  );
+  safeCall(() => api.post(`/carpools/${carpoolId}/book`, { seats_count: seatsCount }));
 
 // Ride endpoints
 export const estimateFare = async (payload: {
@@ -234,13 +192,7 @@ export const requestRide = async (payload: {
   dropoff_lat: number;
   dropoff_lng: number;
   vehicle_type: string;
-}) =>
-  safeCall(() => api.post('/rides/request', payload), {
-    id: `gh_ride_${Date.now()}`,
-    ride_code: `GH-${Math.floor(10000 + Math.random() * 89999)}`,
-    otp_code: '4920',
-    status: 'searching',
-  });
+}) => safeCall(() => api.post('/rides/request', payload));
 
 export const cancelRideApi = async (rideId: string) =>
-  safeCall(() => api.post(`/rides/${rideId}/cancel`), { status: 'cancelled', ride_id: rideId });
+  safeCall(() => api.post(`/rides/${rideId}/cancel`));

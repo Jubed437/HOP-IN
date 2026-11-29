@@ -25,10 +25,11 @@ services:
       dockerfile: Dockerfile
     container_name: gohop_backend
     restart: always
+    env_file:
+      - .env.local
     environment:
       DATABASE_URL: postgresql+asyncpg://postgres:password@postgres:5432/gohop_db
       SYNC_DATABASE_URL: postgresql+psycopg2://postgres:password@postgres:5432/gohop_db
-      SECRET_KEY: gohop-super-secure-jwt-secret-key-change-in-production-2026
     ports:
       - "8000:8000"
     depends_on:
