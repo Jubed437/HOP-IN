@@ -13,25 +13,34 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { Filter, MapPin, Navigation, Search } from 'lucide-react-native';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
+import {
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Filter,
+  MapPin,
+  Navigation,
+  Search,
+  User,
+} from 'lucide-react-native';
 import { RootStackParamList } from '../../navigation/types';
-import { HeaderBar } from '../../components/common/HeaderBar';
-import { Badge } from '../../components/ui/Badge';
+import { BottomFooterBar } from '../../components/common/BottomFooterBar';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { Input } from '../../components/ui/Input';
+import { useTranslation } from '../../i18n/translations';
 import { bookCarpoolSeat, fetchCarpoolRides } from '../../services/api';
-import { useAuthStore } from '../../stores/useAuthStore';
 import { useCarpoolStore } from '../../stores/useCarpoolStore';
 import { CarpoolRide } from '../../types';
 import { formatCurrency } from '../../utils/formatters';
-import { COLORS, RADIUS } from '../../theme/tokens';
+import { COLORS, RADIUS, SHADOWS } from '../../theme/tokens';
 
 type NavProp = NativeStackNavigationProp<RootStackParamList>;
 
 export const CarpoolSearchScreen: React.FC = () => {
   const navigation = useNavigation<NavProp>();
-  const { loginAs, logout } = useAuthStore();
+  const { t } = useTranslation();
   const {
     fromCity,
     toCity,
@@ -47,6 +56,7 @@ export const CarpoolSearchScreen: React.FC = () => {
   const [rides, setRides] = React.useState<CarpoolRide[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [bookingId, setBookingId] = React.useState<string | null>(null);
+  const [showFilters, setShowFilters] = React.useState(false);
 
   const loadRides = React.useCallback(async () => {
     setLoading(true);
@@ -92,196 +102,276 @@ export const CarpoolSearchScreen: React.FC = () => {
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
-      <HeaderBar
-        roleLabel="Carpools"
-        rightActionLabel="Driver Mode"
-        onRightAction={() => {
-          loginAs('driver');
-          navigation.reset({ index: 0, routes: [{ name: 'DriverTabs' }] });
-        }}
-        onLogoPress={() => navigation.navigate('Landing')}
-        onLogout={() => {
-          logout();
-          navigation.reset({ index: 0, routes: [{ name: 'Login' }] });
-        }}
-      />
+      {/* Violet-Purple -> Royal Blue -> Cyan Gradient Header */}
+      <View style={styles.gradientHeader}>
+        <Svg style={StyleSheet.absoluteFill} viewBox="0 0 400 130" preserveAspectRatio="none">
+          <Defs>
+            <LinearGradient id="intercityGrad" x1="0%" y1="0%" x2="100%" y2="85%">
+              <Stop offset="0%" stopColor="#7C3AED" />
+              <Stop offset="48%" stopColor="#3B82F6" />
+              <Stop offset="100%" stopColor="#22D3EE" />
+            </LinearGradient>
+          </Defs>
+          <Rect width="400" height="130" fill="url(#intercityGrad)" />
+        </Svg>
+        <View style={styles.headerInner}>
+          <View style={styles.headerTopRow}>
+            <Text style={styles.headerTitle}>{t.footerIntercityPool}</Text>
+          </View>
+
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={() => setShowFilters((v) => !v)}
+            style={styles.routeSummaryPill}
+          >
+            <Text style={styles.routeSummaryText} numberOfLines={1}>
+              {fromCity || 'Bengaluru'} → {toCity || 'Mysuru'}  |  {date || 'Tomorrow'} • {seats}{' '}
+              {seats === 1 ? 'Seat' : 'Seats'}
+            </Text>
+            <View style={styles.filterToggleIcon}>
+              <Filter size={13} color="#FFFFFF" />
+              {showFilters ? (
+                <ChevronUp size={14} color="#FFFFFF" />
+              ) : (
+                <ChevronDown size={14} color="#FFFFFF" />
+              )}
+            </View>
+          </TouchableOpacity>
+        </View>
+      </View>
 
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        {/* Search Form */}
-        <Card style={styles.searchCard}>
-          <Input
-            label="Leaving From"
-            icon={<MapPin size={16} color={COLORS.brand.greenDark} />}
-            value={fromCity}
-            onChangeText={(v) => setFilter('fromCity', v)}
-            placeholder="City or hub"
-          />
-          <Input
-            label="Going To"
-            icon={<Navigation size={16} color={COLORS.semantic.amber500} />}
-            value={toCity}
-            onChangeText={(v) => setFilter('toCity', v)}
-            placeholder="Destination city"
-          />
-          <Input
-            label="Departure Date"
-            value={date}
-            onChangeText={(v) => setFilter('date', v)}
-            placeholder="YYYY-MM-DD"
-          />
-          <Button
-            variant="primary"
-            size="md"
-            fullWidth
-            onPress={loadRides}
-            leftIcon={<Search size={16} color={COLORS.brand.navy} />}
-          >
-            Find Carpools
-          </Button>
-        </Card>
-
-        {/* Filters */}
-        <Card style={styles.filterCard}>
-          <View style={styles.filterHeader}>
-            <Filter size={15} color={COLORS.brand.navy} />
-            <Text style={styles.filterTitle}>Filters</Text>
-          </View>
-
-          <View style={styles.seatsRow}>
-            <Text style={styles.filterLabel}>Seats Needed</Text>
-            <View style={styles.seatBtns}>
-              {[1, 2, 3, 4].map((num) => (
-                <TouchableOpacity
-                  key={num}
-                  onPress={() => setFilter('seats', num)}
-                  style={[styles.seatBtn, seats === num && styles.seatBtnActive]}
-                >
-                  <Text style={[styles.seatBtnText, seats === num && styles.seatBtnTextActive]}>
-                    {num}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-          </View>
-
-          <View style={styles.instantRow}>
-            <Text style={styles.instantText}>Instant Booking Only</Text>
-            <Switch
-              value={instantBookingOnly}
-              onValueChange={(v) => setFilter('instantBookingOnly', v)}
-              trackColor={{ false: COLORS.slate[300], true: COLORS.brand.yellow }}
-              thumbColor={COLORS.brand.navy}
-            />
-          </View>
-        </Card>
-
-        <View style={styles.resultHeader}>
-          <Text style={styles.resultCount}>
-            Showing {combinedRides.length} available highway carpools
-          </Text>
-          <Text style={styles.resultSort}>Earliest First</Text>
-        </View>
-
-        {loading ? (
-          <View style={styles.loader}>
-            <ActivityIndicator size="large" color={COLORS.brand.navy} />
-          </View>
-        ) : (
-          <View style={styles.list}>
-            {combinedRides.map((ride) => {
-              const isBooked = bookedRideIds.includes(ride.id);
-              return (
-                <Card
-                  key={ride.id}
-                  style={[
-                    styles.rideCard,
-                    isBooked && { borderColor: COLORS.brand.yellow, borderWidth: 2 },
-                  ]}
-                >
-                  <View style={styles.rideTop}>
-                    <View style={styles.driverRow}>
-                      <Image source={{ uri: ride.driverAvatar }} style={styles.avatar} />
-                      <View>
-                        <View style={styles.nameBadgeRow}>
-                          <Text style={styles.driverName}>{ride.driverName}</Text>
-                          <Badge variant="success">ID Verified</Badge>
-                        </View>
-                        <Text style={styles.ratingText}>
-                          ★ {ride.driverRating} • {ride.driverTotalRides} shared rides
-                        </Text>
-                      </View>
-                    </View>
-                    <View style={{ alignItems: 'flex-end' }}>
-                      <Text style={styles.price}>{formatCurrency(ride.pricePerSeat)}</Text>
-                      <Text style={styles.perSeat}>per seat</Text>
-                    </View>
-                  </View>
-
-                  <View style={styles.routeBox}>
-                    <View style={styles.routeItem}>
-                      <View style={[styles.dot, { backgroundColor: COLORS.brand.green }]} />
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.timeBold}>{ride.departureTime}</Text>
-                        <Text style={styles.cityText}>
-                          {ride.origin.city} ({ride.origin.address})
-                        </Text>
-                      </View>
-                    </View>
-                    <View style={styles.routeItem}>
-                      <View style={[styles.dot, { backgroundColor: COLORS.semantic.amber500 }]} />
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.timeBold}>{ride.estimatedArrival}</Text>
-                        <Text style={styles.cityText}>
-                          {ride.destination.city} ({ride.destination.address})
-                        </Text>
-                      </View>
-                    </View>
-                  </View>
-
-                  <View style={styles.carInfo}>
-                    <Text style={styles.carText}>
-                      {ride.carModel} ({ride.carPlateNumber})
-                    </Text>
-                    <View style={styles.amenities}>
-                      {ride.amenities.map((a) => (
-                        <View key={a} style={styles.amenityPill}>
-                          <Text style={styles.amenityText}>{a.replace('_', ' ')}</Text>
-                        </View>
-                      ))}
-                    </View>
-                  </View>
-
-                  <View style={styles.rideBottom}>
-                    <Text style={styles.seatsLeft}>
-                      ✓ {ride.availableSeats} of {ride.totalSeats} seats left
-                    </Text>
-                    <Button
-                      variant={isBooked ? 'success' : 'primary'}
-                      size="sm"
-                      loading={bookingId === ride.id}
-                      disabled={isBooked}
-                      onPress={() => handleBookSeat(ride)}
+        <View style={styles.contentInner}>
+          {/* Expandable Search & Filters */}
+          {showFilters && (
+            <Card style={styles.searchCard}>
+              <Input
+                label={t.departureCityLabel}
+                icon={<MapPin size={16} color={COLORS.brand.greenDark} />}
+                value={fromCity}
+                onChangeText={(v) => setFilter('fromCity', v)}
+                placeholder={t.departureCityPlaceholder}
+              />
+              <Input
+                label={t.destinationCityLabel}
+                icon={<Navigation size={16} color={COLORS.brand.yellow} />}
+                value={toCity}
+                onChangeText={(v) => setFilter('toCity', v)}
+                placeholder={t.destinationCityPlaceholder}
+              />
+              <Input
+                label="Date"
+                value={date}
+                onChangeText={(v) => setFilter('date', v)}
+                placeholder="YYYY-MM-DD"
+              />
+              <View style={styles.seatsRow}>
+                <Text style={styles.filterLabel}>Seats Needed</Text>
+                <View style={styles.seatBtns}>
+                  {[1, 2, 3, 4].map((num) => (
+                    <TouchableOpacity
+                      key={num}
+                      onPress={() => setFilter('seats', num)}
+                      style={[styles.seatBtn, seats === num && styles.seatBtnActive]}
                     >
-                      {isBooked ? 'Seat Reserved!' : 'Book This Seat'}
-                    </Button>
+                      <Text style={[styles.seatBtnText, seats === num && styles.seatBtnTextActive]}>
+                        {num}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+
+              <View style={styles.instantRow}>
+                <Text style={styles.instantText}>Instant Booking Only</Text>
+                <Switch
+                  value={instantBookingOnly}
+                  onValueChange={(v) => setFilter('instantBookingOnly', v)}
+                  trackColor={{ false: COLORS.slate[300], true: COLORS.brand.yellowLight }}
+                  thumbColor={COLORS.brand.yellow}
+                />
+              </View>
+
+              <Button
+                variant="primary"
+                size="md"
+                fullWidth
+                onPress={() => {
+                  loadRides();
+                  setShowFilters(false);
+                }}
+                leftIcon={<Search size={16} color={COLORS.white} />}
+              >
+                {t.searchSharedRides}
+              </Button>
+            </Card>
+          )}
+
+          {loading ? (
+            <View style={styles.loader}>
+              <ActivityIndicator size="large" color={COLORS.brand.yellow} />
+            </View>
+          ) : (
+            <View style={styles.list}>
+              {combinedRides.map((ride) => {
+                const isBooked = bookedRideIds.includes(ride.id);
+                const totalSeatIcons = Math.min(Math.max(ride.totalSeats, 4), 6);
+                const occupiedCount = Math.max(0, totalSeatIcons - ride.availableSeats);
+
+                return (
+                  <View
+                    key={ride.id}
+                    style={[styles.poolCard, isBooked && styles.poolCardBooked]}
+                  >
+                    {/* Driver & Car Row */}
+                    <View style={styles.cardTopRow}>
+                      <View style={styles.driverLeft}>
+                        <Image source={{ uri: ride.driverAvatar }} style={styles.avatar} />
+                        <View style={{ flex: 1 }}>
+                          <View style={styles.verifiedRow}>
+                            <Text style={styles.verifiedLabel}>{t.verified}</Text>
+                            <CheckCircle2 size={13} color="#2563EB" />
+                          </View>
+                          <Text style={styles.driverName}>{ride.driverName}</Text>
+                          <Text style={styles.carModelText}>{ride.carModel}</Text>
+                        </View>
+                      </View>
+                      <View style={styles.carVisualBox}>
+                        <Text style={styles.carVisualEmoji}>🚘</Text>
+                      </View>
+                    </View>
+
+                    {/* Timeline Row */}
+                    <View style={styles.timelineRow}>
+                      <View style={styles.timeRangeWrap}>
+                        <Text style={styles.timeBold}>{ride.departureTime}</Text>
+                        <Text style={styles.timeDash}> — </Text>
+                        <Text style={styles.timeBold}>{ride.estimatedArrival}</Text>
+                      </View>
+                      <Text style={styles.timelineTag}>
+                        {ride.origin.city} → {ride.destination.city}
+                      </Text>
+                    </View>
+
+                    {/* Seats Row with visual occupancy icons */}
+                    <View style={styles.seatsVisualRow}>
+                      <Text style={styles.seatsLeftText}>
+                        {ride.availableSeats}/{ride.totalSeats} {t.seatsLeft}
+                      </Text>
+                      <View style={styles.seatIconsRow}>
+                        {Array.from({ length: totalSeatIcons }).map((_, idx) => {
+                          const isTaken = idx < occupiedCount;
+                          return (
+                            <User
+                              key={idx}
+                              size={16}
+                              color={isTaken ? '#94A3B8' : '#2563EB'}
+                              fill={isTaken ? '#CBD5E1' : '#38BDF8'}
+                            />
+                          );
+                        })}
+                      </View>
+                    </View>
+
+                    {/* Full-width Royal Blue Pill CTA */}
+                    <TouchableOpacity
+                      disabled={isBooked || bookingId === ride.id}
+                      onPress={() => handleBookSeat(ride)}
+                      activeOpacity={0.88}
+                      style={[
+                        styles.bookSeatPill,
+                        isBooked && styles.bookSeatPillDone,
+                      ]}
+                    >
+                      {bookingId === ride.id ? (
+                        <ActivityIndicator size="small" color="#FFFFFF" />
+                      ) : (
+                        <Text style={styles.bookSeatPillText}>
+                          {isBooked
+                            ? '✓ Seat Reserved'
+                            : `Book Seat • ${formatCurrency(ride.pricePerSeat)}`}
+                        </Text>
+                      )}
+                    </TouchableOpacity>
                   </View>
-                </Card>
-              );
-            })}
-          </View>
-        )}
+                );
+              })}
+            </View>
+          )}
+        </View>
       </ScrollView>
+
+      <BottomFooterBar activeTab="intercity" />
     </SafeAreaView>
   );
 };
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: COLORS.surface.background },
-  scroll: { padding: 16, gap: 14, paddingBottom: 28 },
+  safeArea: {
+    flex: 1,
+    backgroundColor: '#5B21B6',
+  },
+  gradientHeader: {
+    backgroundColor: '#5B21B6',
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    paddingBottom: 20,
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  headerInner: {
+    width: '100%',
+    maxWidth: 640,
+    alignSelf: 'center',
+    gap: 12,
+  },
+  headerTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  headerTitle: {
+    fontSize: 26,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  routeSummaryPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.32)',
+    borderRadius: RADIUS.full,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    gap: 8,
+  },
+  routeSummaryText: {
+    flex: 1,
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  filterToggleIcon: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  scroll: {
+    flexGrow: 1,
+    backgroundColor: '#F1F5F9',
+    padding: 16,
+    paddingBottom: 28,
+  },
+  contentInner: {
+    width: '100%',
+    maxWidth: 640,
+    alignSelf: 'center',
+    gap: 14,
+  },
   searchCard: { gap: 10 },
-  filterCard: { gap: 12 },
-  filterHeader: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  filterTitle: { fontSize: 14, fontWeight: '800', color: COLORS.brand.navy },
   seatsRow: { gap: 8 },
   filterLabel: { fontSize: 12, fontWeight: '600', color: COLORS.slate[600] },
   seatBtns: { flexDirection: 'row', gap: 8 },
@@ -294,7 +384,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: COLORS.white,
   },
-  seatBtnActive: { backgroundColor: COLORS.brand.navy, borderColor: COLORS.brand.navy },
+  seatBtnActive: { backgroundColor: COLORS.brand.yellow, borderColor: COLORS.brand.yellow },
   seatBtnText: { fontSize: 13, fontWeight: '700', color: COLORS.slate[700] },
   seatBtnTextActive: { color: COLORS.white },
   instantRow: {
@@ -306,58 +396,127 @@ const styles = StyleSheet.create({
     borderTopColor: COLORS.slate[100],
   },
   instantText: { fontSize: 13, fontWeight: '600', color: COLORS.slate[700] },
-  resultHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingHorizontal: 4,
+  loader: { paddingVertical: 40, alignItems: 'center' },
+  list: { gap: 14 },
+  poolCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 16,
+    borderWidth: 1.5,
+    borderColor: '#C4B5FD',
+    gap: 12,
+    ...SHADOWS.card,
   },
-  resultCount: { fontSize: 12, color: COLORS.slate[500] },
-  resultSort: { fontSize: 12, fontWeight: '700', color: COLORS.slate[700] },
-  loader: { paddingVertical: 32, alignItems: 'center' },
-  list: { gap: 12 },
-  rideCard: { gap: 12 },
-  rideTop: {
+  poolCardBooked: {
+    borderColor: COLORS.brand.green,
+    borderWidth: 2,
+  },
+  cardTopRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    paddingBottom: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.slate[100],
+    justifyContent: 'space-between',
+    gap: 10,
   },
-  driverRow: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
-  avatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: COLORS.slate[200] },
-  nameBadgeRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
-  driverName: { fontSize: 15, fontWeight: '800', color: COLORS.brand.navy },
-  ratingText: { fontSize: 11, color: COLORS.semantic.amber600, fontWeight: '600', marginTop: 2 },
-  price: { fontSize: 20, fontWeight: '800', color: COLORS.brand.navy },
-  perSeat: { fontSize: 11, color: COLORS.slate[500] },
-  routeBox: { gap: 8 },
-  routeItem: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
-  dot: { width: 9, height: 9, borderRadius: 5, marginTop: 4 },
-  timeBold: { fontSize: 12, fontWeight: '800', color: COLORS.slate[900] },
-  cityText: { fontSize: 12, color: COLORS.slate[600] },
-  carInfo: { gap: 6, paddingTop: 4 },
-  carText: { fontSize: 12, fontWeight: '700', color: COLORS.slate[800] },
-  amenities: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  amenityPill: {
-    backgroundColor: COLORS.slate[100],
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
+  driverLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
   },
-  amenityText: {
-    fontSize: 10,
+  avatar: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: COLORS.slate[200],
+  },
+  verifiedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  verifiedLabel: {
+    fontSize: 11,
     fontWeight: '700',
-    color: COLORS.slate[600],
-    textTransform: 'uppercase',
+    color: COLORS.slate[500],
   },
-  rideBottom: {
+  driverName: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: COLORS.brand.navy,
+  },
+  carModelText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.slate[600],
+    marginTop: 1,
+  },
+  carVisualBox: {
+    width: 64,
+    height: 46,
+    borderRadius: RADIUS.md,
+    backgroundColor: '#EFF6FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  carVisualEmoji: {
+    fontSize: 28,
+  },
+  timelineRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingTop: 10,
+    paddingTop: 8,
     borderTopWidth: 1,
     borderTopColor: COLORS.slate[100],
+    flexWrap: 'wrap',
+    gap: 6,
   },
-  seatsLeft: { fontSize: 12, fontWeight: '700', color: COLORS.brand.greenDark },
+  timeRangeWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  timeBold: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: COLORS.brand.navy,
+  },
+  timeDash: {
+    color: COLORS.slate[400],
+    fontWeight: '700',
+  },
+  timelineTag: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.slate[500],
+  },
+  seatsVisualRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  seatsLeftText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.slate[700],
+  },
+  seatIconsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  bookSeatPill: {
+    backgroundColor: '#1D4ED8',
+    borderRadius: RADIUS.full,
+    paddingVertical: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bookSeatPillDone: {
+    backgroundColor: COLORS.brand.green,
+  },
+  bookSeatPillText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '800',
+  },
 });

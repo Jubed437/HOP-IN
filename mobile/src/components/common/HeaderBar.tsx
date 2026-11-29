@@ -37,6 +37,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         <BrandLogo
           variant={isDark ? 'light' : 'dark'}
           size="sm"
+          hideBadge
           onPress={onLogoPress}
         />
         {roleLabel && (
@@ -44,14 +45,15 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             style={[
               styles.rolePill,
               isDark
-                ? { backgroundColor: 'rgba(255,204,0,0.14)', borderColor: 'rgba(255,204,0,0.3)' }
+                ? { backgroundColor: 'rgba(37,99,235,0.2)', borderColor: 'rgba(56,189,248,0.35)' }
                 : { backgroundColor: COLORS.slate[100], borderColor: COLORS.slate[200] },
             ]}
           >
             <Text
+              numberOfLines={1}
               style={[
                 styles.roleText,
-                { color: isDark ? COLORS.brand.yellow : COLORS.slate[600] },
+                { color: isDark ? '#38BDF8' : COLORS.slate[600] },
               ]}
             >
               {roleLabel}
@@ -69,13 +71,14 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               styles.actionBtn,
               isDark
                 ? { backgroundColor: COLORS.slate[800], borderColor: COLORS.slate[700] }
-                : { backgroundColor: COLORS.semantic.amber50, borderColor: COLORS.semantic.amber200 },
+                : { backgroundColor: COLORS.brand.yellowPale, borderColor: '#BFDBFE' },
             ]}
           >
             <Text
+              numberOfLines={1}
               style={[
                 styles.actionText,
-                { color: isDark ? COLORS.slate[200] : COLORS.semantic.amber900 },
+                { color: isDark ? COLORS.slate[200] : COLORS.brand.yellowDark },
               ]}
             >
               {rightActionLabel}
@@ -103,21 +106,24 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
     borderBottomWidth: 1,
+    gap: 8,
   },
   left: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    flexShrink: 1,
+    gap: 6,
+    flex: 1,
+    minWidth: 0,
   },
   rolePill: {
-    paddingHorizontal: 8,
+    paddingHorizontal: 7,
     paddingVertical: 3,
     borderRadius: RADIUS.sm,
     borderWidth: 1,
+    flexShrink: 1,
   },
   roleText: {
     fontSize: 10,
@@ -127,7 +133,8 @@ const styles = StyleSheet.create({
   right: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
+    flexShrink: 0,
   },
   actionBtn: {
     paddingHorizontal: 10,
