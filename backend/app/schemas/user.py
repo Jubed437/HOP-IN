@@ -2,7 +2,7 @@ from typing import Optional, List
 from pydantic import BaseModel, ConfigDict
 
 class UserBase(BaseModel):
-    phone: str
+    phone: Optional[str] = None
     email: Optional[str] = None
     role: str = "passenger"
 
@@ -23,7 +23,7 @@ class UserProfileSchema(BaseModel):
 
 class UserResponse(BaseModel):
     id: str
-    phone: str
+    phone: Optional[str] = None
     email: Optional[str] = None
     role: str
     is_active: bool
@@ -46,3 +46,8 @@ class OtpVerifyRequest(BaseModel):
 
 class DemoLoginRequest(BaseModel):
     role: str  # passenger, driver, admin
+
+class NeonSessionRequest(BaseModel):
+    name: str
+    role: str = "passenger"
+    phone: Optional[str] = None

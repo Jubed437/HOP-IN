@@ -1,67 +1,59 @@
 import { create } from 'zustand';
-import { User, UserRole } from '../types';
+import { User } from '../types';
+import { provisionManagedUser } from '../services/api';
+import { authClient } from '../services/neonAuth';
 
 interface AuthState {
   user: User | null;
-  role: UserRole;
   isAuthenticated: boolean;
-  loginAs: (role: UserRole) => void;
-  logout: () => void;
-  updateUser: (data: Partial<User>) => void;
+  isLoading: boolean;
+  error: string | null;
+  initialize: () => Promise<void>;
+  setAuthenticatedUser: (user: User) => void;
+  logout: () => Promise<void>;
+  clearError: () => void;
 }
 
-const mockUsers: Record<UserRole, User> = {
-  passenger: {
-    id: 'usr_pass_01',
-    name: 'Aarav Sharma',
-    email: 'aarav.sharma@example.com',
-    phone: '+91 98765 43210',
-    role: 'passenger',
-    rating: 4.9,
-    totalRides: 42,
-    verified: true,
-  },
-  driver: {
-    id: 'usr_drv_01',
-    name: 'Vikram Singh',
-    email: 'vikram.rides@example.com',
-    phone: '+91 98111 22334',
-    role: 'driver',
-    rating: 4.85,
-    totalRides: 630,
-    verified: true,
-  },
-  admin: {
-    id: 'usr_adm_01',
-    name: 'GOHOP Ops Admin',
-    email: 'operations@gohop.com',
-    phone: '+91 90000 00001',
-    role: 'admin',
-    verified: true,
-  },
-};
+const errorMessage = (error: unknown) =>
+  error instanceof Error ? error.message : 'Authentication failed';
 
 export const useAuthStore = create<AuthState>((set) => ({
-  user: mockUsers.passenger,
-  role: 'passenger',
-  isAuthenticated: true,
-  loginAs: (role: UserRole) => {
-    set({
-      role,
-      user: mockUsers[role],
-      isAuthenticated: true,
-    });
+  user: null,
+  isAuthenticated: false,
+  isLoading: true,
+  error: null,
+  initialize: async () => {
+    set({ isLoading: true, error: null });
+    try {
+      const { data, error } = await authClient.getSession();
+      if (error) {
+        throw new Error(error.message);
+      }
+      if (!data?.user) {
+        set({ user: null, isAuthenticated: false, isLoading: false });
+        return;
+      }
+
+      const user = await provisionManagedUser(data.user.name || data.user.email, 'passenger');
+      set({ user, isAuthenticated: true, isLoading: false });
+    } catch (error) {
+      set({
+        user: null,
+        isAuthenticated: false,
+        isLoading: false,
+        error: errorMessage(error),
+      });
+    }
   },
-  logout: () => {
-    set({
-      user: null,
-      role: 'passenger',
-      isAuthenticated: false,
-    });
+  setAuthenticatedUser: (user) =>
+    set({ user, isAuthenticated: true, isLoading: false, error: null }),
+  logout: async () => {
+    const { error } = await authClient.signOut();
+    if (error) {
+      set({ error: error.message });
+      throw new Error(error.message);
+    }
+    set({ user: null, isAuthenticated: false, error: null });
   },
-  updateUser: (data) => {
-    set((state) => ({
-      user: state.user ? { ...state.user, ...data } : null,
-    }));
-  },
+  clearError: () => set({ error: null }),
 }));

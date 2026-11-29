@@ -4,13 +4,16 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from app.core.database import get_db
-from app.core.security import create_access_token, get_password_hash, verify_password
+from app.core.security import (
+    create_access_token, get_password_hash, verify_password,
+    get_neon_auth_identity,
+)
 from app.models.user import User, UserProfile
 from app.models.driver import Driver
 from app.models.payment import Wallet
 from app.schemas.user import (
     UserCreate, UserResponse, TokenResponse,
-    OtpSendRequest, OtpVerifyRequest, DemoLoginRequest
+    OtpSendRequest, OtpVerifyRequest, DemoLoginRequest, NeonSessionRequest
 )
 from app.services.sms import send_otp_sms
 
@@ -19,6 +22,50 @@ router = APIRouter()
 # In-memory OTP store: { phone: otp_code }
 # In production replace with Redis with TTL
 _otp_store: dict[str, str] = {}
+
+
+@router.post("/neon/session", response_model=UserResponse)
+async def sync_neon_session(
+    payload: NeonSessionRequest,
+    identity: dict = Depends(get_neon_auth_identity),
+    db: AsyncSession = Depends(get_db),
+):
+    """Create the GOHOP profile for a Neon Auth identity or return it."""
+    email = identity.get("email")
+    if not email:
+        raise HTTPException(status_code=401, detail="Neon Auth account has no email address")
+    if payload.role not in {"passenger", "driver"}:
+        raise HTTPException(status_code=400, detail="Unsupported account role")
+
+    result = await db.execute(select(User).where(User.email == email))
+    user = result.scalar_one_or_none()
+    if user:
+        return user
+
+    user = User(
+        phone=payload.phone,
+        email=email,
+        role=payload.role,
+        is_verified=bool(identity.get("email_verified", False)),
+    )
+    db.add(user)
+    await db.flush()
+
+    db.add_all([
+        UserProfile(user_id=user.id, full_name=payload.name),
+        Wallet(user_id=user.id, balance=100.0),
+    ])
+    if payload.role == "driver":
+        db.add(Driver(
+            user_id=user.id,
+            license_number=f"DL-PENDING-{user.id}",
+            verification_status="pending",
+        ))
+
+    await db.commit()
+    await db.refresh(user)
+    return user
+
 
 @router.post("/otp/send")
 async def send_otp(payload: OtpSendRequest):

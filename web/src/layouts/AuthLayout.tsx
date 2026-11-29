@@ -45,7 +45,7 @@ export const AuthLayout: React.FC = () => {
         <div className="relative z-10 text-xs text-slate-400 flex items-center justify-between border-t border-slate-800 pt-6">
           <span className="flex items-center gap-1.5">
             <ShieldCheck className="w-4 h-4 text-brand-green" />
-            Bank-grade biometric auth
+            Secure Neon Auth
           </span>
           <Link to="/" className="text-brand-yellow hover:underline">
             ← Back to Home

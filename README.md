@@ -73,6 +73,22 @@ npm --prefix web run preview
 - Dev Server: `http://localhost:3000/`
 - Build Status: Zero errors (TypeScript strict check passing).
 
+## Neon Services & Local Development
+
+The root `neon.ts` links this project to Neon PostgreSQL, Managed Auth, and Realtime. After signing in to the Neon CLI, run `neon deploy`; the generated `.env.local` is ignored by Git and must not be committed. Vite reads only the public Auth and Realtime URLs into the browser bundle. Database credentials and `NEON_REALTIME_SECRET` remain server-side.
+
+Install backend dependencies once, then start each service in a separate PowerShell terminal from the repository root:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --reload --host 127.0.0.1 --port 8000
+npm --prefix backend\realtime run dev
+npm --prefix web run dev
+```
+
+FastAPI uses Neon’s pooled URL for application queries and the direct URL for schema creation. It creates missing tables on startup. The Realtime API verifies Neon Auth tokens and seals live carpool queries; it runs separately because Neon’s trusted Realtime SDK is JavaScript-based. To verify the Neon Realtime subscription directly, run `npm --prefix backend\realtime run test:realtime`.
+
 ---
 
 ## Phased Execution Roadmap

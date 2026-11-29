@@ -5,17 +5,39 @@ import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { Badge } from '../../components/ui/badge';
 import { useAuthStore } from '../../stores/useAuthStore';
-import { ShieldCheck, UserCheck } from 'lucide-react';
+import { provisionManagedUser } from '../../services/api';
+import { authClient } from '../../services/neonAuth';
+
+type AccountRole = 'passenger' | 'driver';
 
 export const RegisterPage: React.FC = () => {
   const navigate = useNavigate();
-  const { loginAs } = useAuthStore();
-  const [role, setRole] = React.useState<'passenger' | 'driver'>('passenger');
+  const setAuthenticatedUser = useAuthStore((state) => state.setAuthenticatedUser);
+  const [role, setRole] = React.useState<AccountRole>('passenger');
+  const [name, setName] = React.useState('');
+  const [email, setEmail] = React.useState('');
+  const [password, setPassword] = React.useState('');
+  const [loading, setLoading] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    loginAs(role);
-    navigate(role === 'passenger' ? '/passenger' : '/driver');
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setLoading(true);
+    setError(null);
+    try {
+      const result = await authClient.signUp.email({ email, password, name });
+      if (result.error || !result.data?.user) {
+        throw new Error(result.error?.message || 'Account creation failed');
+      }
+
+      const user = await provisionManagedUser(name, role);
+      setAuthenticatedUser(user);
+      navigate(user.role === 'driver' ? '/driver' : '/passenger');
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Account creation failed');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -25,52 +47,72 @@ export const RegisterPage: React.FC = () => {
           <Badge variant="yellow" className="mb-2">New Account</Badge>
           <h2 className="text-2xl font-bold font-display text-brand-navy">Join GOHOP Mobility</h2>
           <p className="text-xs text-slate-500 mt-1">
-            Instant sign-up with verified identity for safe commutes.
+            Create an account with Neon Auth to get started.
           </p>
         </div>
 
-        {/* Role toggle */}
         <div className="grid grid-cols-2 p-1 bg-slate-100 rounded-xl">
-          <button
-            type="button"
-            onClick={() => setRole('passenger')}
-            className={`py-2 rounded-lg text-xs font-bold transition-all ${
-              role === 'passenger'
-                ? 'bg-white text-brand-navy shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            I am a Passenger
-          </button>
-          <button
-            type="button"
-            onClick={() => setRole('driver')}
-            className={`py-2 rounded-lg text-xs font-bold transition-all ${
-              role === 'driver'
-                ? 'bg-white text-brand-navy shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            I want to Drive / Share
-          </button>
+          {(['passenger', 'driver'] as const).map((accountRole) => (
+            <button
+              key={accountRole}
+              type="button"
+              onClick={() => setRole(accountRole)}
+              className={`py-2 rounded-lg text-xs font-bold transition-all ${
+                role === accountRole
+                  ? 'bg-white text-brand-navy shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {accountRole === 'passenger' ? 'I am a Passenger' : 'I want to Drive / Share'}
+            </button>
+          ))}
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-3">
           <div>
-            <label className="text-xs font-bold text-slate-600 uppercase block mb-1">Full Legal Name</label>
-            <Input defaultValue="Rohan Patel" placeholder="As on Govt ID" required />
+            <label htmlFor="register-name" className="text-xs font-bold text-slate-600 uppercase block mb-1">
+              Full name
+            </label>
+            <Input
+              id="register-name"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              autoComplete="name"
+              required
+            />
           </div>
           <div>
-            <label className="text-xs font-bold text-slate-600 uppercase block mb-1">Mobile Number</label>
-            <Input defaultValue="9823456789" placeholder="10-digit mobile" required />
+            <label htmlFor="register-email" className="text-xs font-bold text-slate-600 uppercase block mb-1">
+              Email address
+            </label>
+            <Input
+              id="register-email"
+              type="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              autoComplete="email"
+              required
+            />
           </div>
           <div>
-            <label className="text-xs font-bold text-slate-600 uppercase block mb-1">Email Address</label>
-            <Input type="email" defaultValue="rohan.patel@example.com" placeholder="Email" required />
+            <label htmlFor="register-password" className="text-xs font-bold text-slate-600 uppercase block mb-1">
+              Password
+            </label>
+            <Input
+              id="register-password"
+              type="password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              autoComplete="new-password"
+              minLength={8}
+              required
+            />
           </div>
 
-          <Button variant="primary" type="submit" className="w-full h-11 font-bold mt-2">
-            Create Account & Continue
+          {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+
+          <Button variant="primary" type="submit" className="w-full h-11 font-bold mt-2" disabled={loading}>
+            {loading ? 'Creating account…' : 'Create Account & Continue'}
           </Button>
         </form>
 

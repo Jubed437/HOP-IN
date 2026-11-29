@@ -1,0 +1,16 @@
+{
+  "name": "gohop-neon-realtime",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node server.mjs",
+    "start": "node server.mjs",
+    "test:realtime": "node smoke.mjs"
+  },
+  "dependencies": {
+    "@neon/realtime": "^0.2.2",
+    "dotenv": "^16.4.7",
+    "jose": "^6.0.11",
+    "ws": "^8.23.1"
+  }
+}

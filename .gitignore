@@ -17,3 +17,8 @@ __pycache__/
 # Operating-system files
 .DS_Store
 Thumbs.db
+.neon
+
+# Frontend build output and local Python environments
+/web/dist/
+/.venv/
