@@ -16,7 +16,7 @@ class CarpoolCreate(BaseModel):
     total_seats: int = 3
     price_per_seat: float
     instant_booking: bool = True
-    amenities: str = "ac,music,luggage"
+    amenities: str = ""
 
     @field_validator("total_seats")
     @classmethod
@@ -47,6 +47,8 @@ class CarpoolResponse(BaseModel):
     driver_name: Optional[str] = None
     driver_avatar: Optional[str] = None
     driver_rating: Optional[float] = None
+    driver_total_rides: Optional[int] = None
+    driver_verification_status: Optional[str] = None
     car_model: Optional[str] = None
     car_plate_number: Optional[str] = None
     origin_city: str

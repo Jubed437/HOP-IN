@@ -1,5 +1,6 @@
 from pathlib import Path
 from typing import List, Optional
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -17,8 +18,13 @@ class Settings(BaseSettings):
         "http://127.0.0.1:3000",
         "http://localhost:5173",
         "http://127.0.0.1:5173",
+        "http://localhost:8081",
+        "http://127.0.0.1:8081",
+        "http://localhost:8083",
+        "http://127.0.0.1:8083",
         "http://localhost:19000",
         "http://localhost:19006",
+        "http://127.0.0.1:19006",
         "http://10.0.2.2:8000",
         "exp://localhost:19000",
     ]
@@ -48,6 +54,7 @@ class Settings(BaseSettings):
     # Services
     PAYMENT_PROVIDER: str = "mock"
     ENABLE_MOCK_LOCATION_BROADCAST: bool = True
+    GOOGLE_MAPS_API_KEY: SecretStr = SecretStr("")
 
     # SMS Gateway (MSG91)
     MSG91_AUTH_KEY: str = ""

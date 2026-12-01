@@ -11,7 +11,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useNavigation } from '@react-navigation/native';
 import Svg, { Circle, Line, Path, Rect } from 'react-native-svg';
-import { ArrowRight, LocateFixed, ShieldCheck } from 'lucide-react-native';
+import { ArrowRight, ShieldCheck } from 'lucide-react-native';
 import { RootStackParamList } from '../../navigation/types';
 import { BrandLogo } from '../../components/common/BrandLogo';
 import { BottomFooterBar } from '../../components/common/BottomFooterBar';
@@ -24,57 +24,74 @@ type NavProp = NativeStackNavigationProp<RootStackParamList>;
 
 export const LandingScreen: React.FC = () => {
   const navigation = useNavigation<NavProp>();
-  const { role, loginAs } = useAuthStore();
-  const { setPickup, setDropoff, setSelectedRideType, requestRide } = useRideStore();
+  const { role, isAuthenticated, loginWithBackend } = useAuthStore();
+  const { setPickup, setDropoff, setSelectedRideType } = useRideStore();
   const { t } = useTranslation();
 
   const [selectedQuickMode, setSelectedQuickMode] = React.useState<'bike' | 'auto' | 'cab_economy'>('bike');
-  const [pickupInput, setPickupInput] = React.useState('Indiranagar');
-  const [dropoffInput, setDropoffInput] = React.useState('Whitefield');
+  const [pickupInput, setPickupInput] = React.useState('');
+  const [dropoffInput, setDropoffInput] = React.useState('');
+  const [portalError, setPortalError] = React.useState<string | null>(null);
+  const [portalLoading, setPortalLoading] = React.useState(false);
 
   const modes = [
     {
       id: 'bike' as const,
       emoji: '🏍️',
       label: t.modeBike,
-      desc: t.rideOptions.bike.tag || 'Fastest in traffic',
-      price: '₹35',
+      desc: t.rideOptions.bike.tag,
     },
     {
       id: 'auto' as const,
       emoji: '🛺',
       label: t.modeAuto,
-      desc: t.rideOptions.auto.tag || 'Doorstep pickup',
-      price: '₹50',
+      desc: t.rideOptions.auto.tag,
     },
     {
       id: 'cab_economy' as const,
       emoji: '🚗',
       label: t.modeCab,
-      desc: 'AC Sedan',
-      price: '₹90',
+      desc: t.rideOptions.cab_economy.tag || '',
     },
   ];
 
   const activeModeObj = modes.find((m) => m.id === selectedQuickMode) || modes[0];
 
   const handleBookCity = () => {
+    if (!isAuthenticated) {
+      navigation.navigate('Login');
+      return;
+    }
     setSelectedRideType(selectedQuickMode);
-    setPickup({ address: pickupInput, city: 'Bengaluru', lat: 12.9784, lng: 77.6408 });
-    setDropoff({ address: dropoffInput, city: 'Bengaluru', lat: 12.9698, lng: 77.7499 });
-    loginAs('passenger');
-    requestRide();
+    setPickup(
+      pickupInput.trim()
+        ? { address: pickupInput.trim(), city: '', lat: undefined, lng: undefined }
+        : null
+    );
+    setDropoff(
+      dropoffInput.trim()
+        ? { address: dropoffInput.trim(), city: '', lat: undefined, lng: undefined }
+        : null
+    );
     navigation.navigate('PassengerTabs', { screen: 'BookRide' });
   };
 
-  const switchRole = (targetRole: 'passenger' | 'driver' | 'admin') => {
-    loginAs(targetRole);
-    if (targetRole === 'passenger') {
-      navigation.navigate('PassengerTabs', { screen: 'BookRide' });
-    } else if (targetRole === 'driver') {
-      navigation.navigate('DriverTabs', { screen: 'DriverDashboard' });
-    } else {
-      navigation.navigate('AdminDashboard');
+  const switchRole = async (targetRole: 'passenger' | 'driver' | 'admin') => {
+    setPortalLoading(true);
+    setPortalError(null);
+    try {
+      await loginWithBackend(targetRole);
+      if (targetRole === 'passenger') {
+        navigation.navigate('PassengerTabs', { screen: 'BookRide' });
+      } else if (targetRole === 'driver') {
+        navigation.navigate('DriverTabs', { screen: 'DriverDashboard' });
+      } else {
+        navigation.navigate('AdminDashboard');
+      }
+    } catch (error: unknown) {
+      setPortalError(error instanceof Error ? error.message : 'Unable to sign in.');
+    } finally {
+      setPortalLoading(false);
     }
   };
 
@@ -86,10 +103,10 @@ export const LandingScreen: React.FC = () => {
           <BrandLogo variant="light" size="sm" accentColor="red" />
           <View style={styles.navActions}>
             <TouchableOpacity
-              onPress={() => navigation.navigate('Login')}
+              onPress={() => navigation.navigate(isAuthenticated ? 'Profile' : 'Login')}
               style={styles.signInBtn}
             >
-              <Text style={styles.signInText}>{t.signIn}</Text>
+              <Text style={styles.signInText}>{isAuthenticated ? t.footerProfile : t.signIn}</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -144,19 +161,14 @@ export const LandingScreen: React.FC = () => {
             {/* Pickup & Dropoff Pin Badges */}
             <View style={[styles.mapPinTag, { left: '24%', top: 112 }]}>
               <View style={[styles.pinDot, { backgroundColor: '#22C55E' }]} />
-              <Text style={styles.mapPinText}>{pickupInput || 'Indiranagar'}</Text>
+              <Text style={styles.mapPinText}>{pickupInput || t.pickupPlaceholder}</Text>
             </View>
 
             <View style={[styles.mapPinTag, { right: '14%', top: 90 }]}>
               <View style={[styles.pinDot, { backgroundColor: '#EF4444' }]} />
-              <Text style={styles.mapPinText}>{dropoffInput || 'Whitefield'}</Text>
+              <Text style={styles.mapPinText}>{dropoffInput || t.destinationPlaceholder}</Text>
             </View>
 
-            {/* City Name & Locate Button */}
-            <Text style={styles.cityWatermark}>Bengaluru</Text>
-            <TouchableOpacity style={styles.locateBtn} activeOpacity={0.8}>
-              <LocateFixed size={18} color="#E2E8F0" />
-            </TouchableOpacity>
           </View>
 
           {/* Overlapping Dark Sheet Card */}
@@ -165,7 +177,6 @@ export const LandingScreen: React.FC = () => {
             <View style={styles.inputsWrap}>
               <View style={styles.inputPill}>
                 <View style={[styles.pillDot, { backgroundColor: '#64748B' }]} />
-                <Text style={styles.pillPrefix}>{t.pickupLabel}:</Text>
                 <TextInput
                   value={pickupInput}
                   onChangeText={setPickupInput}
@@ -177,7 +188,6 @@ export const LandingScreen: React.FC = () => {
 
               <View style={styles.inputPill}>
                 <View style={[styles.pillDot, { backgroundColor: '#D97706' }]} />
-                <Text style={styles.pillPrefix}>{t.destinationLabel}:</Text>
                 <TextInput
                   value={dropoffInput}
                   onChangeText={setDropoffInput}
@@ -207,9 +217,6 @@ export const LandingScreen: React.FC = () => {
                     <Text style={styles.vehicleSub} numberOfLines={2}>
                       {m.desc}
                     </Text>
-                    <Text style={[styles.vehiclePrice, isActive && styles.vehiclePriceActive]}>
-                      {m.price}
-                    </Text>
                   </TouchableOpacity>
                 );
               })}
@@ -222,7 +229,7 @@ export const LandingScreen: React.FC = () => {
               style={styles.bookCtaBtn}
             >
               <Text style={styles.bookCtaText}>
-                {t.book} {activeModeObj.label} • {activeModeObj.price}
+                {t.book} {activeModeObj.label}
               </Text>
               <ArrowRight size={18} color="#FFFFFF" />
             </TouchableOpacity>
@@ -235,12 +242,16 @@ export const LandingScreen: React.FC = () => {
                   <TouchableOpacity
                     key={r}
                     onPress={() => switchRole(r)}
-                    style={[styles.portalChip, role === r && styles.portalChipActive]}
+                    disabled={portalLoading}
+                    style={[
+                      styles.portalChip,
+                      isAuthenticated && role === r && styles.portalChipActive,
+                    ]}
                   >
                     <Text
                       style={[
                         styles.portalChipText,
-                        role === r && styles.portalChipTextActive,
+                        isAuthenticated && role === r && styles.portalChipTextActive,
                       ]}
                     >
                       {r === 'passenger'
@@ -252,6 +263,8 @@ export const LandingScreen: React.FC = () => {
                   </TouchableOpacity>
                 ))}
               </View>
+              {portalLoading ? <Text style={styles.portalError}>Signing in…</Text> : null}
+              {portalError ? <Text style={styles.portalError}>{portalError}</Text> : null}
             </View>
 
             <TouchableOpacity
@@ -259,9 +272,9 @@ export const LandingScreen: React.FC = () => {
               style={styles.intercityHint}
               activeOpacity={0.85}
             >
-              <ShieldCheck size={16} color="#38BDF8" />
+              <ShieldCheck size={16} color="#FCA5A5" />
               <Text style={styles.intercityHintText}>{t.exploreIntercityPool}</Text>
-              <ArrowRight size={14} color="#38BDF8" />
+              <ArrowRight size={14} color="#FCA5A5" />
             </TouchableOpacity>
           </View>
         </View>
@@ -369,27 +382,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
-  cityWatermark: {
-    position: 'absolute',
-    left: 18,
-    bottom: 24,
-    fontSize: 20,
-    fontWeight: '700',
-    color: 'rgba(226, 232, 240, 0.72)',
-  },
-  locateBtn: {
-    position: 'absolute',
-    right: 16,
-    bottom: 22,
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: '#1E222D',
-    borderWidth: 1,
-    borderColor: '#334155',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   bottomSheet: {
     marginTop: -14,
     backgroundColor: '#181B22',
@@ -418,11 +410,6 @@ const styles = StyleSheet.create({
     width: 10,
     height: 10,
     borderRadius: 5,
-  },
-  pillPrefix: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: COLORS.slate[500],
   },
   pillInput: {
     flex: 1,
@@ -463,15 +450,6 @@ const styles = StyleSheet.create({
     color: COLORS.slate[500],
     textAlign: 'center',
     minHeight: 26,
-  },
-  vehiclePrice: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: COLORS.brand.navy,
-    marginTop: 2,
-  },
-  vehiclePriceActive: {
-    color: '#B91C1C',
   },
   bookCtaBtn: {
     backgroundColor: '#B91C1C',
@@ -526,6 +504,7 @@ const styles = StyleSheet.create({
   portalChipTextActive: {
     color: '#FFFFFF',
   },
+  portalError: { color: '#FCA5A5', fontSize: 12, textAlign: 'center' },
   intercityHint: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -533,12 +512,12 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingVertical: 10,
     borderRadius: RADIUS.lg,
-    backgroundColor: 'rgba(56,189,248,0.1)',
+    backgroundColor: 'rgba(185,28,28,0.12)',
     borderWidth: 1,
-    borderColor: 'rgba(56,189,248,0.28)',
+    borderColor: 'rgba(248,113,113,0.28)',
   },
   intercityHintText: {
-    color: '#38BDF8',
+    color: '#FCA5A5',
     fontSize: 13,
     fontWeight: '700',
   },

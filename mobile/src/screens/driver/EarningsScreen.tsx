@@ -1,5 +1,13 @@
 import React from 'react';
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -22,20 +30,43 @@ export const EarningsScreen: React.FC = () => {
   const { logout } = useAuthStore();
   const [summary, setSummary] = React.useState<DriverEarningsSummary | null>(null);
   const [payingOut, setPayingOut] = React.useState(false);
+  const [loadError, setLoadError] = React.useState<string | null>(null);
+  const [payoutError, setPayoutError] = React.useState<string | null>(null);
+  const [upiId, setUpiId] = React.useState('');
+
+  const loadSummary = React.useCallback(async () => {
+    setLoadError(null);
+    try {
+      setSummary(await fetchDriverEarnings());
+    } catch (error: unknown) {
+      setLoadError(error instanceof Error ? error.message : 'Unable to load earnings.');
+    }
+  }, []);
 
   React.useEffect(() => {
-    fetchDriverEarnings().then(setSummary);
-  }, []);
+    loadSummary();
+  }, [loadSummary]);
 
   const handlePayout = async () => {
     if (!summary) return;
+    if (!upiId.trim()) {
+      setPayoutError('Enter your UPI ID before requesting a payout.');
+      return;
+    }
     setPayingOut(true);
-    const res = await requestInstantPayout(summary.available_balance, 'vikram@upi');
-    setPayingOut(false);
-    Alert.alert(
-      'Instant UPI Payout Processed',
-      `${formatCurrency(res.amount)} transferred to ${res.upi_id}\nReference: ${res.reference_no}`
-    );
+    setPayoutError(null);
+    try {
+      const res = await requestInstantPayout(summary.available_balance, upiId.trim());
+      Alert.alert(
+        'Payout processed',
+        `${formatCurrency(res.amount)} transferred to ${res.upi_id}\nReference: ${res.reference_no}`
+      );
+      await loadSummary();
+    } catch (error: unknown) {
+      setPayoutError(error instanceof Error ? error.message : 'Unable to process payout.');
+    } finally {
+      setPayingOut(false);
+    }
   };
 
   return (
@@ -58,15 +89,37 @@ export const EarningsScreen: React.FC = () => {
           </Text>
         </View>
 
-        {!summary ? (
+        {loadError ? (
+          <Card variant="dark" style={styles.stateCard}>
+            <Text style={styles.stateText}>{loadError}</Text>
+            <Button variant="outline" size="sm" onPress={loadSummary}>
+              Try again
+            </Button>
+          </Card>
+        ) : !summary ? (
           <ActivityIndicator size="large" color={COLORS.brand.yellow} style={{ marginTop: 32 }} />
         ) : (
           <>
+            <TextInput
+              value={upiId}
+              onChangeText={(value) => {
+                setUpiId(value);
+                setPayoutError(null);
+              }}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="email-address"
+              placeholder="UPI ID"
+              placeholderTextColor={COLORS.slate[500]}
+              style={styles.upiInput}
+            />
+            {payoutError ? <Text style={styles.payoutError}>{payoutError}</Text> : null}
             <Button
               variant="primary"
               size="md"
               fullWidth
               loading={payingOut}
+              disabled={!upiId.trim() || summary.available_balance <= 0}
               onPress={handlePayout}
               leftIcon={<Download size={16} color={COLORS.brand.navy} />}
             >
@@ -79,7 +132,9 @@ export const EarningsScreen: React.FC = () => {
                 <Text style={[styles.statVal, { color: COLORS.brand.yellow }]}>
                   {formatCurrency(summary.available_balance)}
                 </Text>
-                <Text style={styles.statGreen}>Instant UPI ready</Text>
+                <Text style={styles.statGreen}>
+                  {summary.available_balance > 0 ? 'Available for payout' : 'No available balance'}
+                </Text>
               </Card>
 
               <Card variant="dark" style={styles.statCard}>
@@ -88,14 +143,6 @@ export const EarningsScreen: React.FC = () => {
                 <Text style={styles.statSub}>{summary.total_trips} trips total</Text>
               </Card>
             </View>
-
-            <Card variant="dark" style={styles.fuelCard}>
-              <Text style={styles.statLabel}>Fuel Savings (Carpool)</Text>
-              <Text style={[styles.statVal, { color: COLORS.semantic.emerald400 }]}>
-                {formatCurrency(summary.fuel_savings)}
-              </Text>
-              <Text style={styles.statSub}>From 2 highway runs</Text>
-            </Card>
 
             <Card variant="dark" style={styles.chartCard}>
               <Text style={styles.chartTitle}>Daily Earnings Trend (Tap bar for details)</Text>
@@ -116,11 +163,21 @@ const styles = StyleSheet.create({
   subtitle: { fontSize: 12, color: COLORS.slate[400] },
   statsRow: { flexDirection: 'row', gap: 10 },
   statCard: { flex: 1, gap: 4 },
-  fuelCard: { gap: 4 },
   statLabel: { fontSize: 11, color: COLORS.slate[400], fontWeight: '600' },
   statVal: { fontSize: 24, fontWeight: '800', color: COLORS.white },
   statGreen: { fontSize: 10, color: COLORS.semantic.emerald400, fontWeight: '700' },
   statSub: { fontSize: 10, color: COLORS.slate[400] },
   chartCard: { gap: 12 },
   chartTitle: { fontSize: 15, fontWeight: '800', color: COLORS.white },
+  upiInput: {
+    borderWidth: 1,
+    borderColor: COLORS.slate[700],
+    borderRadius: 10,
+    color: COLORS.white,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  payoutError: { fontSize: 12, color: COLORS.semantic.rose400 },
+  stateCard: { alignItems: 'center', gap: 12, paddingVertical: 24 },
+  stateText: { fontSize: 13, color: COLORS.slate[300], textAlign: 'center' },
 });

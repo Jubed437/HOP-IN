@@ -155,8 +155,8 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.2)',
   },
   badgeDark: {
-    backgroundColor: 'rgba(255,204,0,0.2)',
-    borderColor: 'rgba(255,204,0,0.4)',
+    backgroundColor: 'rgba(214,181,109,0.2)',
+    borderColor: 'rgba(214,181,109,0.4)',
   },
   badgeText: {
     fontWeight: '700',

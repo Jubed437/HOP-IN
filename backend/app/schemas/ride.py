@@ -9,7 +9,7 @@ class LocationPoint(BaseModel):
     address: str
     lat: float
     lng: float
-    city: Optional[str] = "Bengaluru"
+    city: Optional[str] = None
 
 
 class FareEstimateRequest(BaseModel):

@@ -17,26 +17,64 @@ import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { Input } from '../../components/ui/Input';
+import { registerUser } from '../../services/api';
 import { useAuthStore } from '../../stores/useAuthStore';
+import { AccountRole } from '../../types';
 import { COLORS, RADIUS } from '../../theme/tokens';
 
 type NavProp = NativeStackNavigationProp<RootStackParamList>;
 
 export const RegisterScreen: React.FC = () => {
   const navigation = useNavigation<NavProp>();
-  const { loginAs } = useAuthStore();
+  const { setSession } = useAuthStore();
 
-  const [role, setRole] = React.useState<'passenger' | 'driver'>('passenger');
-  const [name, setName] = React.useState('Rohan Patel');
-  const [phone, setPhone] = React.useState('9823456789');
-  const [email, setEmail] = React.useState('rohan.patel@example.com');
+  const [role, setRole] = React.useState<AccountRole>('passenger');
+  const [name, setName] = React.useState('');
+  const [phone, setPhone] = React.useState('');
+  const [email, setEmail] = React.useState('');
+  const [password, setPassword] = React.useState('');
+  const [loading, setLoading] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
 
-  const handleCreate = () => {
-    loginAs(role, { name, phone: `+91 ${phone}`, email });
-    if (role === 'passenger') {
-      navigation.reset({ index: 0, routes: [{ name: 'PassengerTabs' }] });
-    } else {
-      navigation.reset({ index: 0, routes: [{ name: 'DriverTabs' }] });
+  const handleCreate = async () => {
+    const normalizedEmail = email.trim().toLowerCase();
+    const phoneDigits = phone.replace(/\D/g, '');
+    if (!name.trim()) {
+      setError('Enter your full name.');
+      return;
+    }
+    if (phoneDigits.length !== 10) {
+      setError('Enter a valid 10-digit mobile number.');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      setError('Enter a valid email address.');
+      return;
+    }
+    if (!password) {
+      setError('Enter a password.');
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+    try {
+      const session = await registerUser({
+        phone: `+91${phoneDigits}`,
+        email: normalizedEmail,
+        role,
+        full_name: name.trim(),
+        password,
+      });
+      setSession(session);
+      navigation.reset({
+        index: 0,
+        routes: [{ name: role === 'passenger' ? 'Landing' : 'DriverTabs' }],
+      });
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Unable to create your account.');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -60,6 +98,7 @@ export const RegisterScreen: React.FC = () => {
 
             <View style={styles.roleToggle}>
               <TouchableOpacity
+                disabled={loading}
                 onPress={() => setRole('passenger')}
                 style={[styles.toggleBtn, role === 'passenger' && styles.toggleBtnActive]}
               >
@@ -68,6 +107,7 @@ export const RegisterScreen: React.FC = () => {
                 </Text>
               </TouchableOpacity>
               <TouchableOpacity
+                disabled={loading}
                 onPress={() => setRole('driver')}
                 style={[styles.toggleBtn, role === 'driver' && styles.toggleBtnActive]}
               >
@@ -83,13 +123,16 @@ export const RegisterScreen: React.FC = () => {
                 value={name}
                 onChangeText={setName}
                 placeholder="As on Govt ID"
+                editable={!loading}
               />
               <Input
                 label="Mobile Number"
                 keyboardType="phone-pad"
+                maxLength={10}
                 value={phone}
-                onChangeText={setPhone}
+                onChangeText={(value) => setPhone(value.replace(/\D/g, ''))}
                 placeholder="10-digit mobile"
+                editable={!loading}
               />
               <Input
                 label="Email Address"
@@ -98,8 +141,24 @@ export const RegisterScreen: React.FC = () => {
                 value={email}
                 onChangeText={setEmail}
                 placeholder="Email"
+                editable={!loading}
               />
-              <Button variant="primary" size="lg" fullWidth onPress={handleCreate}>
+              <Input
+                label="Password"
+                value={password}
+                onChangeText={setPassword}
+                placeholder="Create a password"
+                secureTextEntry
+                editable={!loading}
+              />
+              {error && <Text style={styles.errorText}>{error}</Text>}
+              <Button
+                variant="primary"
+                size="lg"
+                fullWidth
+                loading={loading}
+                onPress={handleCreate}
+              >
                 Create Account & Continue
               </Button>
             </View>
@@ -150,4 +209,5 @@ const styles = StyleSheet.create({
   },
   footerText: { fontSize: 12, color: COLORS.slate[500] },
   footerLink: { fontSize: 12, fontWeight: '800', color: COLORS.brand.navy },
+  errorText: { color: COLORS.semantic.destructiveDark, fontSize: 12, fontWeight: '600' },
 });

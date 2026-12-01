@@ -30,7 +30,7 @@ class CarpoolRide(Base, TimestampMixin):
     available_seats: Mapped[int] = mapped_column(Integer, default=3, nullable=False)  # Atomic safety constraint
     price_per_seat: Mapped[float] = mapped_column(Numeric(8, 2), nullable=False)
     instant_booking: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
-    amenities: Mapped[str] = mapped_column(String(255), default="ac,music,luggage", nullable=False)
+    amenities: Mapped[str] = mapped_column(String(255), default="", nullable=False)
     status: Mapped[str] = mapped_column(String(20), default="published", nullable=False)  # published, in_transit, completed, cancelled
 
     bookings: Mapped[List["CarpoolBooking"]] = relationship("CarpoolBooking", back_populates="carpool_ride", cascade="all, delete-orphan")

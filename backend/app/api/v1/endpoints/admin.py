@@ -50,10 +50,6 @@ async def get_admin_overview(db: AsyncSession = Depends(get_db), current_user: d
             "status": "Completed",
         }
         for r in rides
-    ] or [
-        {"time": "1 min ago", "event": "Carpool ride booked: Bengaluru → Mysuru (KA 03 MN 4591)", "status": "Success"},
-        {"time": "3 mins ago", "event": "Urban Bike dispatched: Indiranagar → Koramangala", "status": "In Transit"},
-        {"time": "5 mins ago", "event": "Pilot Aadhaar verification approved (#DRV-8941)", "status": "Verified"},
     ]
 
     return {
@@ -61,6 +57,5 @@ async def get_admin_overview(db: AsyncSession = Depends(get_db), current_user: d
         "completed_today": completed_today_count,
         "active_drivers": active_drivers_count,
         "gross_revenue_today": gross_revenue,
-        "safety_score": 99.4,
         "recent_logs": recent_logs,
     }

@@ -3,7 +3,7 @@ import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from 're
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { FileText } from 'lucide-react-native';
+import { FileText, LogIn } from 'lucide-react-native';
 import { RootStackParamList } from '../../navigation/types';
 import { HeaderBar } from '../../components/common/HeaderBar';
 import { Badge } from '../../components/ui/Badge';
@@ -19,21 +19,37 @@ type NavProp = NativeStackNavigationProp<RootStackParamList>;
 
 export const RideHistoryScreen: React.FC = () => {
   const navigation = useNavigation<NavProp>();
-  const { logout } = useAuthStore();
+  const { logout, isAuthenticated, user } = useAuthStore();
   const [history, setHistory] = React.useState<HistoryTrip[]>([]);
   const [loading, setLoading] = React.useState(true);
+  const [loadError, setLoadError] = React.useState<string | null>(null);
+
+  const loadHistory = React.useCallback(async () => {
+    setHistory([]);
+    if (!isAuthenticated) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const data = await fetchUserHistory();
+      setHistory(data);
+    } catch (error: unknown) {
+      setLoadError(error instanceof Error ? error.message : 'Unable to load ride history.');
+    } finally {
+      setLoading(false);
+    }
+  }, [isAuthenticated, user?.id]);
 
   React.useEffect(() => {
-    fetchUserHistory().then((data) => {
-      setHistory(data);
-      setLoading(false);
-    });
-  }, []);
+    loadHistory();
+  }, [loadHistory]);
 
   const showInvoice = (trip: HistoryTrip) => {
     Alert.alert(
-      `Tax Invoice #${trip.id}`,
-      `Service: ${trip.type}\nRoute: ${trip.origin} → ${trip.destination}\nDriver: ${trip.driver}\nDate: ${trip.date}\nTotal Paid: ${formatCurrency(trip.amount)}`
+      `Ride details ${trip.ride_code ? `#${trip.ride_code}` : ''}`,
+      `Service: ${trip.type}\nRoute: ${trip.origin} → ${trip.destination}${trip.driver ? `\nDriver: ${trip.driver}` : ''}\nDate: ${trip.date}\nFare: ${formatCurrency(trip.amount)}`
     );
   };
 
@@ -51,18 +67,41 @@ export const RideHistoryScreen: React.FC = () => {
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
           <Text style={styles.title}>My Trips & Invoices</Text>
-          <Text style={styles.subtitle}>View past city rides and highway carpools</Text>
+          <Text style={styles.subtitle}>City rides recorded for your account</Text>
         </View>
 
-        {loading ? (
+        {!isAuthenticated ? (
+          <Card style={styles.emptyCard}>
+            <Text style={styles.emptyText}>Sign in to view your ride history.</Text>
+            <Button
+              variant="primary"
+              size="md"
+              onPress={() => navigation.navigate('Login')}
+              leftIcon={<LogIn size={15} color={COLORS.white} />}
+            >
+              Sign in
+            </Button>
+          </Card>
+        ) : loading ? (
           <ActivityIndicator size="large" color={COLORS.brand.navy} style={{ marginTop: 24 }} />
+        ) : loadError ? (
+          <Card style={styles.emptyCard}>
+            <Text style={styles.emptyText}>{loadError}</Text>
+            <Button variant="outline" size="sm" onPress={loadHistory}>
+              Try again
+            </Button>
+          </Card>
+        ) : history.length === 0 ? (
+          <Card style={styles.emptyCard}>
+            <Text style={styles.emptyText}>No rides found for this account.</Text>
+          </Card>
         ) : (
           <View style={styles.list}>
             {history.map((trip) => (
               <Card key={trip.id} style={styles.tripCard}>
                 <View style={styles.topMeta}>
                   <Badge variant="yellow">{trip.type}</Badge>
-                  <Text style={styles.tripId}>#{trip.id}</Text>
+                  <Text style={styles.tripId}>#{trip.ride_code || trip.id}</Text>
                   <Text style={styles.tripDate}>• {trip.date}</Text>
                 </View>
 
@@ -88,7 +127,7 @@ export const RideHistoryScreen: React.FC = () => {
                     onPress={() => showInvoice(trip)}
                     leftIcon={<FileText size={14} color={COLORS.brand.navy} />}
                   >
-                    Invoice
+                    Details
                   </Button>
                 </View>
               </Card>
@@ -107,6 +146,8 @@ const styles = StyleSheet.create({
   title: { fontSize: 22, fontWeight: '800', color: COLORS.brand.navy },
   subtitle: { fontSize: 12, color: COLORS.slate[500] },
   list: { gap: 12 },
+  emptyCard: { alignItems: 'center', gap: 12, paddingVertical: 24 },
+  emptyText: { fontSize: 13, color: COLORS.slate[500], textAlign: 'center' },
   tripCard: { gap: 12 },
   topMeta: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   tripId: { fontSize: 12, color: COLORS.slate[400], fontWeight: '600' },

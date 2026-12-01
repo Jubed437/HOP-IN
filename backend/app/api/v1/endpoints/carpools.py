@@ -7,6 +7,8 @@ from app.core.database import get_db
 from app.core.security import get_current_user_dep
 from app.models.carpool import CarpoolRide, CarpoolBooking
 from app.models.driver import Driver
+from app.models.user import UserProfile
+from app.models.vehicle import Vehicle
 from app.schemas.carpool import (
     CarpoolCreate, CarpoolResponse,
     CarpoolBookingCreate, CarpoolBookingResponse
@@ -24,7 +26,13 @@ async def search_carpools(
     db: AsyncSession = Depends(get_db)
 ):
     """Searches published highway carpools with seat and route filtering."""
-    stmt = select(CarpoolRide).where(
+    stmt = select(CarpoolRide, Driver, UserProfile, Vehicle).join(
+        Driver, CarpoolRide.driver_id == Driver.id
+    ).outerjoin(
+        UserProfile, Driver.user_id == UserProfile.user_id
+    ).outerjoin(
+        Vehicle, CarpoolRide.vehicle_id == Vehicle.id
+    ).where(
         CarpoolRide.status == "published",
         CarpoolRide.available_seats >= seats,
     )
@@ -37,8 +45,20 @@ async def search_carpools(
 
     stmt = stmt.order_by(CarpoolRide.departure_time.asc())
     result = await db.execute(stmt)
-    rides = result.scalars().all()
-    return rides
+    rides = result.all()
+    return [
+        {
+            **CarpoolResponse.model_validate(carpool).model_dump(),
+            "driver_name": profile.full_name if profile else None,
+            "driver_avatar": profile.avatar_url if profile else None,
+            "driver_rating": float(driver.rating),
+            "driver_total_rides": driver.total_trips,
+            "driver_verification_status": driver.verification_status,
+            "car_model": vehicle.make_model if vehicle else None,
+            "car_plate_number": vehicle.plate_number if vehicle else None,
+        }
+        for carpool, driver, profile, vehicle in rides
+    ]
 
 @router.post("/publish", response_model=CarpoolResponse)
 async def publish_carpool(payload: CarpoolCreate, db: AsyncSession = Depends(get_db), current_user: dict = Depends(current_user_dep)):

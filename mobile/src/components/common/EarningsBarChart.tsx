@@ -52,7 +52,7 @@ export const EarningsBarChart: React.FC<EarningsBarChartProps> = ({ data }) => {
                 width={barWidth}
                 height={barH}
                 rx={6}
-                fill={isSelected ? COLORS.brand.yellow : 'rgba(255,204,0,0.55)'}
+                fill={isSelected ? COLORS.brand.yellow : 'rgba(214,181,109,0.55)'}
                 onPress={() => setSelectedIndex(idx)}
               />
             );

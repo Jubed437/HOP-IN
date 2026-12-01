@@ -14,9 +14,10 @@ export type FooterTabKey = 'city' | 'intercity' | 'safety' | 'profile';
 
 interface BottomFooterBarProps {
   activeTab: FooterTabKey;
+  onSelectTab?: (key: FooterTabKey) => void;
 }
 
-export const BottomFooterBar: React.FC<BottomFooterBarProps> = ({ activeTab }) => {
+export const BottomFooterBar: React.FC<BottomFooterBarProps> = ({ activeTab, onSelectTab }) => {
   const navigation = useNavigation<NavProp>();
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
@@ -31,25 +32,26 @@ export const BottomFooterBar: React.FC<BottomFooterBarProps> = ({ activeTab }) =
       key: 'city',
       label: t.footerCityRides,
       Icon: Home,
-      onPress: () => navigation.navigate('Landing'),
+      onPress: () => (onSelectTab ? onSelectTab('city') : navigation.navigate('Landing')),
     },
     {
       key: 'intercity',
       label: t.footerIntercityPool,
       Icon: Car,
-      onPress: () => navigation.navigate('IntercityPool'),
+      onPress: () =>
+        onSelectTab ? onSelectTab('intercity') : navigation.navigate('IntercityPool'),
     },
     {
       key: 'safety',
       label: t.footerSafety,
       Icon: ShieldCheck,
-      onPress: () => navigation.navigate('Safety'),
+      onPress: () => (onSelectTab ? onSelectTab('safety') : navigation.navigate('Safety')),
     },
     {
       key: 'profile',
       label: t.footerProfile,
       Icon: User,
-      onPress: () => navigation.navigate('Profile'),
+      onPress: () => (onSelectTab ? onSelectTab('profile') : navigation.navigate('Profile')),
     },
   ];
 
@@ -60,7 +62,7 @@ export const BottomFooterBar: React.FC<BottomFooterBarProps> = ({ activeTab }) =
       <View style={styles.inner}>
         {items.map(({ key, label, Icon, onPress }) => {
           const isActive = activeTab === key;
-          const color = isActive ? '#38BDF8' : COLORS.slate[400];
+          const color = isActive ? COLORS.brand.yellow : COLORS.slate[400];
           return (
             <TouchableOpacity
               key={key}
@@ -84,9 +86,9 @@ export const BottomFooterBar: React.FC<BottomFooterBarProps> = ({ activeTab }) =
 
 const styles = StyleSheet.create({
   bar: {
-    backgroundColor: '#111318',
+    backgroundColor: COLORS.slate[950],
     borderTopWidth: 1,
-    borderTopColor: '#222631',
+    borderTopColor: COLORS.slate[800],
     paddingHorizontal: 8,
     paddingTop: 10,
     width: '100%',
@@ -115,7 +117,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   iconWrapActive: {
-    backgroundColor: '#2563EB',
+    backgroundColor: COLORS.brand.yellow,
   },
   label: {
     fontSize: 11,
