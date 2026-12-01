@@ -67,7 +67,7 @@ Copy `.env.local` from `backend/.env.example` and fill in all required values be
 # 1. Backend
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install -r backend\requirements.txt
-.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --reload --host 127.0.0.1 --port 8000
+.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --reload --host 0.0.0.0 --port 8000
 
 # 2. Neon Realtime server (separate terminal)
 npm --prefix backend\realtime install
@@ -78,8 +78,9 @@ npm --prefix mobile install
 npm --prefix mobile run start
 ```
 
-- FastAPI docs: `http://127.0.0.1:8000/docs`
+- FastAPI docs on this computer: `http://127.0.0.1:8000/docs`
 - Expo: scan QR with Expo Go, or press `w` for web, `a` for Android emulator, `i` for iOS simulator
+- For a physical phone, keep it and the computer on the same Wi-Fi. Expo Go uses the Expo development host to reach the API; if needed, set `EXPO_PUBLIC_API_BASE_URL=http://<YOUR_PC_LAN_IP>:8000/api/v1` in `mobile\.env` and restart Expo. Allow Python through Windows Firewall on private networks if prompted.
 
 ---
 
@@ -96,7 +97,7 @@ npm --prefix mobile run start
 - [x] **Phase 9:** Highway carpool publishing & atomic seat reservation.
 - [x] **Phase 10:** Admin operations, KYC verification, and telemetry APIs.
 - [x] **Phase 11:** Wallet ledger, transaction audit, and instant UPI payouts.
-- [ ] **Phase 12:** WebSockets for live driver location radar and in-app chat.
+- [ ] **Phase 12:** WebSockets for live driver location radar; authenticated ride status, offers, and chat updates are implemented.
 - [ ] **Phase 13:** Mobile frontend integration via Axios & React Query.
 - [ ] **Phase 14:** End-to-end multi-role system tests.
 - [ ] **Phase 15:** Docker Compose, environment setup, and deployment guides.

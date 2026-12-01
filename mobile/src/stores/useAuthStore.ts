@@ -1,45 +1,56 @@
 import { create } from 'zustand';
-import { User, UserRole } from '../types';
-import { demoLogin, setAuthToken } from '../services/api';
+import { AuthSessionResponse, User, UserRole } from '../types';
+import { demoLogin, registerTokenProvider, setAuthToken } from '../services/api';
+import { useCarpoolStore } from './useCarpoolStore';
+import { useRideStore } from './useRideStore';
 
 interface AuthState {
   user: User | null;
   role: UserRole;
   token: string | null;
   isAuthenticated: boolean;
+  setSession: (session: AuthSessionResponse) => void;
   loginWithBackend: (role: UserRole) => Promise<void>;
   logout: () => void;
-  updateUser: (data: Partial<User>) => void;
 }
 
-export const useAuthStore = create<AuthState>((set) => ({
+export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
   role: 'passenger',
   token: null,
   isAuthenticated: false,
-  loginWithBackend: async (role: UserRole) => {
-    const res: any = await demoLogin(role);
-    if (!res?.access_token) throw new Error('Login failed: no token returned');
-    setAuthToken(res.access_token);
+  setSession: (session) => {
+    const apiUser = session.user;
+    useCarpoolStore.getState().clearUserData();
+    useRideStore.getState().resetRide();
+    const user: User = {
+      id: apiUser.id,
+      name: apiUser.profile?.full_name || '',
+      email: apiUser.email || '',
+      phone: apiUser.phone || '',
+      role: apiUser.role,
+      rating: apiUser.profile?.rating,
+      totalRides: apiUser.profile?.total_rides,
+      verified: apiUser.is_verified,
+    };
+    setAuthToken(session.access_token);
     set({
-      role,
-      token: res.access_token,
-      user: {
-        id: res.user?.id,
-        name: res.user?.profile?.full_name || role,
-        email: res.user?.email || '',
-        phone: res.user?.phone || '',
-        role,
-        verified: res.user?.is_verified ?? false,
-      },
+      user,
+      role: apiUser.role,
+      token: session.access_token,
       isAuthenticated: true,
     });
   },
+  loginWithBackend: async (role: UserRole) => {
+    const session = await demoLogin(role);
+    get().setSession(session);
+  },
   logout: () => {
     setAuthToken(null);
+    useCarpoolStore.getState().clearUserData();
+    useRideStore.getState().resetRide();
     set({ user: null, token: null, role: 'passenger', isAuthenticated: false });
   },
-  updateUser: (data) => {
-    set((state) => ({ user: state.user ? { ...state.user, ...data } : null }));
-  },
 }));
+
+registerTokenProvider(() => useAuthStore.getState().token);

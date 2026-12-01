@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
+from datetime import datetime, timedelta, timezone
+from sqlalchemy import select
 from app.core.database import get_db
 from app.core.security import get_current_user_dep
 from app.models.driver import Driver
@@ -53,34 +54,45 @@ async def get_driver_earnings(db: AsyncSession = Depends(get_db), current_user: 
     completed_rides = rides_result.scalars().all()
 
     total_trips = len(completed_rides)
-    week_total = sum(float(r.final_fare or r.estimated_fare) for r in completed_rides)
+    now = datetime.now(timezone.utc)
+    today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    week_start = now.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=now.weekday())
+    weekly_rides = []
+    todays_rides = []
+    for ride in completed_rides:
+        created_at = ride.created_at
+        if created_at.tzinfo is None:
+            created_at = created_at.replace(tzinfo=timezone.utc)
+        if created_at >= week_start:
+            weekly_rides.append(ride)
+        completed_at = ride.completed_at or created_at
+        if completed_at.tzinfo is None:
+            completed_at = completed_at.replace(tzinfo=timezone.utc)
+        if completed_at >= today_start:
+            todays_rides.append(ride)
+    week_total = sum(float(ride.final_fare or ride.estimated_fare) for ride in weekly_rides)
+    earnings_today = sum(
+        float(ride.final_fare or ride.estimated_fare) for ride in todays_rides
+    )
 
-    # Build chart data from rides grouped by day of week
+    # Build chart data from this week's completed rides
     from collections import defaultdict
     day_map = defaultdict(float)
     days_order = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-    for r in completed_rides:
-        day_name = r.created_at.strftime("%a")
-        day_map[day_name] += float(r.final_fare or r.estimated_fare)
+    for ride in weekly_rides:
+        day_name = ride.created_at.strftime("%a")
+        day_map[day_name] += float(ride.final_fare or ride.estimated_fare)
 
-    # Seed with zeros for days with no rides
     chart_data = [{"day": d, "earnings": round(day_map.get(d, 0), 2)} for d in days_order]
-
-    # If no real rides yet, return seeded demo data so chart isn't empty
-    if total_trips == 0:
-        chart_data = [
-            {"day": "Mon", "earnings": 1420}, {"day": "Tue", "earnings": 1680},
-            {"day": "Wed", "earnings": 1350}, {"day": "Thu", "earnings": 1890},
-            {"day": "Fri", "earnings": 2450}, {"day": "Sat", "earnings": 2800},
-            {"day": "Sun", "earnings": 2100},
-        ]
-        week_total = 13690.0
-        total_trips = 54
 
     return {
         "available_balance": available_balance,
         "week_total": week_total,
+        "earnings_today": earnings_today,
+        "completed_today": len(todays_rides),
         "total_trips": total_trips,
-        "fuel_savings": round(week_total * 0.25, 2),
+        "rating": float(driver.rating),
+        "is_online": driver.is_online,
+        "verification_status": driver.verification_status,
         "chart_data": chart_data,
     }

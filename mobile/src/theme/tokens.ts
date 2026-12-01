@@ -2,17 +2,17 @@ import { Platform, ViewStyle } from 'react-native';
 
 export const COLORS = {
   brand: {
-    yellow: '#2563EB',
-    yellowHover: '#1D4ED8',
-    yellowLight: '#DBEAFE',
-    yellowPale: '#EFF6FF',
-    yellowDark: '#1E40AF',
+    yellow: '#B91C1C',
+    yellowHover: '#991B1B',
+    yellowLight: '#FECACA',
+    yellowPale: '#FEF2F2',
+    yellowDark: '#7F1D1D',
 
     navy: '#0F172A',
     navyDark: '#080D1A',
     navyLight: '#1E293B',
     navyMuted: '#334155',
-    navyAccent: '#0EA5E9',
+    navyAccent: '#D6B56D',
 
     green: '#10B981',
     greenHover: '#059669',
@@ -47,8 +47,8 @@ export const COLORS = {
     amber500: '#F59E0B',
     amber600: '#D97706',
     amber900: '#78350F',
-    blue50: '#EFF6FF',
-    blue600: '#2563EB',
+    blue50: '#FEF2F2',
+    blue600: '#B91C1C',
     emerald50: '#ECFDF5',
     emerald400: '#34D399',
     emerald600: '#059669',
@@ -104,7 +104,7 @@ export const SHADOWS: Record<'card' | 'premium' | 'glow', ViewStyle> = {
   }) ?? {},
   glow: Platform.select<ViewStyle>({
     ios: {
-      shadowColor: '#2563EB',
+      shadowColor: '#B91C1C',
       shadowOffset: { width: 0, height: 4 },
       shadowOpacity: 0.3,
       shadowRadius: 10,

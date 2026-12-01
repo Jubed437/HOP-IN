@@ -1,20 +1,22 @@
 import React from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { createBottomTabNavigator, BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
+  Car,
   Clock,
   DollarSign,
+  Home,
   PlusCircle,
   Shield,
-  TrendingUp,
   User,
   Users,
   Zap,
 } from 'lucide-react-native';
 
 import { DriverTabParamList, PassengerTabParamList, RootStackParamList } from './types';
+import { BottomFooterBar, FooterTabKey } from '../components/common/BottomFooterBar';
 import { LandingScreen } from '../screens/public/LandingScreen';
 import { ProfileScreen } from '../screens/public/ProfileScreen';
 import { SafetyScreen } from '../screens/public/SafetyScreen';
@@ -24,6 +26,7 @@ import { BookRideScreen } from '../screens/passenger/BookRideScreen';
 import { CarpoolSearchScreen } from '../screens/passenger/CarpoolSearchScreen';
 import { RideHistoryScreen } from '../screens/passenger/RideHistoryScreen';
 import { DriverDashboardScreen } from '../screens/driver/DriverDashboardScreen';
+import { DriverIntercityScreen } from '../screens/driver/DriverIntercityScreen';
 import { OfferRideScreen } from '../screens/driver/OfferRideScreen';
 import { EarningsScreen } from '../screens/driver/EarningsScreen';
 import { AdminDashboardScreen } from '../screens/admin/AdminDashboardScreen';
@@ -34,28 +37,43 @@ const Stack = createNativeStackNavigator<RootStackParamList>();
 const PassengerTab = createBottomTabNavigator<PassengerTabParamList>();
 const DriverTab = createBottomTabNavigator<DriverTabParamList>();
 
+const PASSENGER_ROUTE_TO_FOOTER: Record<string, FooterTabKey> = {
+  BookRide: 'city',
+  CarpoolSearch: 'intercity',
+  SafetyTab: 'safety',
+  ProfileTab: 'profile',
+  RideHistory: 'profile',
+};
+
+const FOOTER_TO_PASSENGER_ROUTE: Record<FooterTabKey, keyof PassengerTabParamList> = {
+  city: 'BookRide',
+  intercity: 'CarpoolSearch',
+  safety: 'SafetyTab',
+  profile: 'ProfileTab',
+};
+
+const PassengerTabFooter: React.FC<BottomTabBarProps> = ({ state, navigation }) => {
+  const currentRoute = state.routes[state.index]?.name ?? 'BookRide';
+  const activeTab = PASSENGER_ROUTE_TO_FOOTER[currentRoute] ?? 'city';
+
+  return (
+    <BottomFooterBar
+      activeTab={activeTab}
+      onSelectTab={(key) => {
+        navigation.navigate(FOOTER_TO_PASSENGER_ROUTE[key]);
+      }}
+    />
+  );
+};
+
 const PassengerTabs: React.FC = () => {
   const { t } = useTranslation();
-  const insets = useSafeAreaInsets();
-  const bottomInset = Math.max(insets.bottom, 10);
 
   return (
     <PassengerTab.Navigator
+      tabBar={(props) => <PassengerTabFooter {...props} />}
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: COLORS.brand.navy,
-        tabBarInactiveTintColor: COLORS.slate[400],
-        tabBarStyle: {
-          backgroundColor: COLORS.white,
-          borderTopColor: COLORS.slate[200],
-          height: 58 + bottomInset,
-          paddingBottom: bottomInset,
-          paddingTop: 6,
-        },
-        tabBarLabelStyle: {
-          fontSize: 10,
-          fontWeight: '700',
-        },
       }}
     >
       <PassengerTab.Screen
@@ -111,7 +129,7 @@ const DriverTabs: React.FC = () => {
     <DriverTab.Navigator
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: COLORS.brand.yellow,
+        tabBarActiveTintColor: COLORS.brand.navyAccent,
         tabBarInactiveTintColor: COLORS.slate[400],
         tabBarStyle: {
           backgroundColor: COLORS.slate[950],
@@ -130,8 +148,16 @@ const DriverTabs: React.FC = () => {
         name="DriverDashboard"
         component={DriverDashboardScreen}
         options={{
-          title: t.tabCockpit,
-          tabBarIcon: ({ color, size }) => <TrendingUp size={size} color={color} />,
+          title: t.footerCityRides,
+          tabBarIcon: ({ color, size }) => <Home size={size} color={color} />,
+        }}
+      />
+      <DriverTab.Screen
+        name="DriverIntercity"
+        component={DriverIntercityScreen}
+        options={{
+          title: t.footerIntercityPool,
+          tabBarIcon: ({ color, size }) => <Car size={size} color={color} />,
         }}
       />
       <DriverTab.Screen

@@ -9,6 +9,7 @@ interface HeaderBarProps {
   roleLabel?: string;
   rightActionLabel?: string;
   onRightAction?: () => void;
+  rightAccessory?: React.ReactNode;
   onLogoPress?: () => void;
   onLogout?: () => void;
 }
@@ -18,6 +19,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   roleLabel,
   rightActionLabel,
   onRightAction,
+  rightAccessory,
   onLogoPress,
   onLogout,
 }) => {
@@ -45,7 +47,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             style={[
               styles.rolePill,
               isDark
-                ? { backgroundColor: 'rgba(37,99,235,0.2)', borderColor: 'rgba(56,189,248,0.35)' }
+                ? { backgroundColor: 'rgba(185,28,28,0.2)', borderColor: 'rgba(248,113,113,0.35)' }
                 : { backgroundColor: COLORS.slate[100], borderColor: COLORS.slate[200] },
             ]}
           >
@@ -53,7 +55,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               numberOfLines={1}
               style={[
                 styles.roleText,
-                { color: isDark ? '#38BDF8' : COLORS.slate[600] },
+                { color: isDark ? '#FCA5A5' : COLORS.slate[600] },
               ]}
             >
               {roleLabel}
@@ -63,6 +65,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
       </View>
 
       <View style={styles.right}>
+        {rightAccessory}
         {rightActionLabel && onRightAction && (
           <TouchableOpacity
             onPress={onRightAction}
@@ -71,7 +74,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               styles.actionBtn,
               isDark
                 ? { backgroundColor: COLORS.slate[800], borderColor: COLORS.slate[700] }
-                : { backgroundColor: COLORS.brand.yellowPale, borderColor: '#BFDBFE' },
+                : { backgroundColor: COLORS.brand.yellowPale, borderColor: '#FECACA' },
             ]}
           >
             <Text

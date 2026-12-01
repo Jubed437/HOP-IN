@@ -10,6 +10,7 @@ export type PassengerTabParamList = {
 
 export type DriverTabParamList = {
   DriverDashboard: undefined;
+  DriverIntercity: undefined;
   OfferRide: undefined;
   Earnings: undefined;
 };

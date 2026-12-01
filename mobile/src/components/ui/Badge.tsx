@@ -21,7 +21,7 @@ export const Badge: React.FC<BadgeProps> = ({
   const palette: Record<BadgeVariant, { bg: string; border: string; text: string }> = {
     yellow: {
       bg: COLORS.brand.yellowPale,
-      border: '#BFDBFE',
+      border: '#FECACA',
       text: COLORS.brand.yellowDark,
     },
     success: {
