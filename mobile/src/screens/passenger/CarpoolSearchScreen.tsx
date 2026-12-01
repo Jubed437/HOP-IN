@@ -11,7 +11,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import {
@@ -31,6 +31,7 @@ import { Card } from '../../components/ui/Card';
 import { Input } from '../../components/ui/Input';
 import { useTranslation } from '../../i18n/translations';
 import { bookCarpoolSeat, fetchCarpoolRides } from '../../services/api';
+import { useAuthStore } from '../../stores/useAuthStore';
 import { useCarpoolStore } from '../../stores/useCarpoolStore';
 import { CarpoolRide } from '../../types';
 import { formatCurrency } from '../../utils/formatters';
@@ -40,34 +41,44 @@ type NavProp = NativeStackNavigationProp<RootStackParamList>;
 
 export const CarpoolSearchScreen: React.FC = () => {
   const navigation = useNavigation<NavProp>();
+  const route = useRoute();
+  const isStandalone = route.name === 'IntercityPool';
   const { t } = useTranslation();
+  const { isAuthenticated } = useAuthStore();
   const {
     fromCity,
     toCity,
-    date,
     seats,
     instantBookingOnly,
     bookedRideIds,
-    publishedRides,
     setFilter,
     markBooked,
   } = useCarpoolStore();
 
   const [rides, setRides] = React.useState<CarpoolRide[]>([]);
   const [loading, setLoading] = React.useState(true);
+  const [loadError, setLoadError] = React.useState<string | null>(null);
   const [bookingId, setBookingId] = React.useState<string | null>(null);
   const [showFilters, setShowFilters] = React.useState(false);
 
   const loadRides = React.useCallback(async () => {
     setLoading(true);
-    const data = await fetchCarpoolRides({
-      from_city: fromCity || undefined,
-      to_city: toCity || undefined,
-      seats,
-      instant_only: instantBookingOnly,
-    });
-    setRides(data);
-    setLoading(false);
+    setLoadError(null);
+    try {
+      const data = await fetchCarpoolRides({
+        from_city: fromCity || undefined,
+        to_city: toCity || undefined,
+        seats,
+        instant_only: instantBookingOnly,
+      });
+      setRides(data);
+    } catch (error: unknown) {
+      setLoadError(
+        error instanceof Error ? error.message : 'Check your connection and try again.'
+      );
+    } finally {
+      setLoading(false);
+    }
   }, [fromCity, toCity, seats, instantBookingOnly]);
 
   React.useEffect(() => {
@@ -75,22 +86,25 @@ export const CarpoolSearchScreen: React.FC = () => {
   }, [loadRides]);
 
   const combinedRides = React.useMemo(() => {
-    const all = [...publishedRides, ...rides];
-    return all.filter((ride) => {
+    return rides.filter((ride) => {
       if (instantBookingOnly && !ride.instantBooking) return false;
       if (ride.availableSeats < seats) return false;
       return true;
     });
-  }, [publishedRides, rides, instantBookingOnly, seats]);
+  }, [rides, instantBookingOnly, seats]);
 
   const handleBookSeat = async (ride: CarpoolRide) => {
+    if (!isAuthenticated) {
+      navigation.navigate('Login');
+      return;
+    }
     setBookingId(ride.id);
     try {
       await bookCarpoolSeat(ride.id, seats);
       markBooked(ride.id);
       Alert.alert(
         'Seat Reserved!',
-        `${seats} seat(s) confirmed with ${ride.driverName} (${ride.origin.city} → ${ride.destination.city}).`
+        `${seats} seat(s) confirmed for ${ride.origin.city} → ${ride.destination.city}.`
       );
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Unable to book seat';
@@ -102,14 +116,14 @@ export const CarpoolSearchScreen: React.FC = () => {
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
-      {/* Violet-Purple -> Royal Blue -> Cyan Gradient Header */}
+      {/* Deep crimson gradient matching the premium intercity identity */}
       <View style={styles.gradientHeader}>
         <Svg style={StyleSheet.absoluteFill} viewBox="0 0 400 130" preserveAspectRatio="none">
           <Defs>
             <LinearGradient id="intercityGrad" x1="0%" y1="0%" x2="100%" y2="85%">
-              <Stop offset="0%" stopColor="#7C3AED" />
-              <Stop offset="48%" stopColor="#3B82F6" />
-              <Stop offset="100%" stopColor="#22D3EE" />
+              <Stop offset="0%" stopColor="#7F1D1D" />
+              <Stop offset="55%" stopColor="#B91C1C" />
+              <Stop offset="100%" stopColor="#DC2626" />
             </LinearGradient>
           </Defs>
           <Rect width="400" height="130" fill="url(#intercityGrad)" />
@@ -125,7 +139,7 @@ export const CarpoolSearchScreen: React.FC = () => {
             style={styles.routeSummaryPill}
           >
             <Text style={styles.routeSummaryText} numberOfLines={1}>
-              {fromCity || 'Bengaluru'} → {toCity || 'Mysuru'}  |  {date || 'Tomorrow'} • {seats}{' '}
+              {fromCity || 'Any city'} → {toCity || 'Any city'} • {seats}{' '}
               {seats === 1 ? 'Seat' : 'Seats'}
             </Text>
             <View style={styles.filterToggleIcon}>
@@ -159,16 +173,10 @@ export const CarpoolSearchScreen: React.FC = () => {
                 onChangeText={(v) => setFilter('toCity', v)}
                 placeholder={t.destinationCityPlaceholder}
               />
-              <Input
-                label="Date"
-                value={date}
-                onChangeText={(v) => setFilter('date', v)}
-                placeholder="YYYY-MM-DD"
-              />
               <View style={styles.seatsRow}>
                 <Text style={styles.filterLabel}>Seats Needed</Text>
                 <View style={styles.seatBtns}>
-                  {[1, 2, 3, 4].map((num) => (
+                  {[1, 2, 3, 4, 5, 6].map((num) => (
                     <TouchableOpacity
                       key={num}
                       onPress={() => setFilter('seats', num)}
@@ -207,15 +215,30 @@ export const CarpoolSearchScreen: React.FC = () => {
             </Card>
           )}
 
+          {loadError && (
+            <Card style={styles.errorCard}>
+              <Text style={styles.errorTitle}>Couldn't load intercity rides</Text>
+              <Text style={styles.errorMessage}>{loadError}</Text>
+              <Button variant="outline" size="sm" onPress={loadRides}>
+                Try again
+              </Button>
+            </Card>
+          )}
+
           {loading ? (
             <View style={styles.loader}>
               <ActivityIndicator size="large" color={COLORS.brand.yellow} />
             </View>
           ) : (
             <View style={styles.list}>
+              {combinedRides.length === 0 && !loadError ? (
+                <Card style={styles.emptyCard}>
+                  <Text style={styles.emptyText}>No published rides match these filters.</Text>
+                </Card>
+              ) : null}
               {combinedRides.map((ride) => {
                 const isBooked = bookedRideIds.includes(ride.id);
-                const totalSeatIcons = Math.min(Math.max(ride.totalSeats, 4), 6);
+                const totalSeatIcons = ride.totalSeats;
                 const occupiedCount = Math.max(0, totalSeatIcons - ride.availableSeats);
 
                 return (
@@ -226,14 +249,39 @@ export const CarpoolSearchScreen: React.FC = () => {
                     {/* Driver & Car Row */}
                     <View style={styles.cardTopRow}>
                       <View style={styles.driverLeft}>
-                        <Image source={{ uri: ride.driverAvatar }} style={styles.avatar} />
+                        {ride.driverAvatar ? (
+                          <Image source={{ uri: ride.driverAvatar }} style={styles.avatar} />
+                        ) : (
+                          <View style={[styles.avatar, styles.avatarPlaceholder]}>
+                            <User size={20} color={COLORS.slate[500]} />
+                          </View>
+                        )}
                         <View style={{ flex: 1 }}>
                           <View style={styles.verifiedRow}>
-                            <Text style={styles.verifiedLabel}>{t.verified}</Text>
-                            <CheckCircle2 size={13} color="#2563EB" />
+                            {ride.driverVerificationStatus === 'approved' ? (
+                              <>
+                                <Text style={styles.verifiedLabel}>{t.verified}</Text>
+                                <CheckCircle2 size={13} color={COLORS.brand.yellow} />
+                              </>
+                            ) : null}
+                            {typeof ride.driverRating === 'number' ? (
+                              <Text style={styles.verifiedLabel}>
+                                ★ {ride.driverRating}
+                                {typeof ride.driverTotalRides === 'number'
+                                  ? ` · ${ride.driverTotalRides} rides`
+                                  : ''}
+                              </Text>
+                            ) : null}
                           </View>
-                          <Text style={styles.driverName}>{ride.driverName}</Text>
-                          <Text style={styles.carModelText}>{ride.carModel}</Text>
+                          <Text style={styles.driverName}>
+                            {ride.driverName || 'Driver details unavailable'}
+                          </Text>
+                          <Text style={styles.carModelText}>
+                            {ride.carModel || 'Vehicle details unavailable'}
+                          </Text>
+                          {ride.carPlateNumber ? (
+                            <Text style={styles.carModelText}>{ride.carPlateNumber}</Text>
+                          ) : null}
                         </View>
                       </View>
                       <View style={styles.carVisualBox}>
@@ -246,7 +294,9 @@ export const CarpoolSearchScreen: React.FC = () => {
                       <View style={styles.timeRangeWrap}>
                         <Text style={styles.timeBold}>{ride.departureTime}</Text>
                         <Text style={styles.timeDash}> — </Text>
-                        <Text style={styles.timeBold}>{ride.estimatedArrival}</Text>
+                        <Text style={styles.timeBold}>
+                          {ride.estimatedArrival || 'Arrival time unavailable'}
+                        </Text>
                       </View>
                       <Text style={styles.timelineTag}>
                         {ride.origin.city} → {ride.destination.city}
@@ -265,8 +315,8 @@ export const CarpoolSearchScreen: React.FC = () => {
                             <User
                               key={idx}
                               size={16}
-                              color={isTaken ? '#94A3B8' : '#2563EB'}
-                              fill={isTaken ? '#CBD5E1' : '#38BDF8'}
+                              color={isTaken ? '#94A3B8' : COLORS.brand.yellow}
+                              fill={isTaken ? '#CBD5E1' : '#FCA5A5'}
                             />
                           );
                         })}
@@ -301,7 +351,7 @@ export const CarpoolSearchScreen: React.FC = () => {
         </View>
       </ScrollView>
 
-      <BottomFooterBar activeTab="intercity" />
+      {isStandalone && <BottomFooterBar activeTab="intercity" />}
     </SafeAreaView>
   );
 };
@@ -309,10 +359,10 @@ export const CarpoolSearchScreen: React.FC = () => {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#5B21B6',
+    backgroundColor: '#7F1D1D',
   },
   gradientHeader: {
-    backgroundColor: '#5B21B6',
+    backgroundColor: '#7F1D1D',
     paddingHorizontal: 16,
     paddingTop: 16,
     paddingBottom: 20,
@@ -361,7 +411,7 @@ const styles = StyleSheet.create({
   },
   scroll: {
     flexGrow: 1,
-    backgroundColor: '#F1F5F9',
+    backgroundColor: '#F8FAFC',
     padding: 16,
     paddingBottom: 28,
   },
@@ -372,6 +422,14 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   searchCard: { gap: 10 },
+  errorCard: {
+    gap: 8,
+    borderColor: COLORS.semantic.destructiveLight,
+  },
+  errorTitle: { fontSize: 14, fontWeight: '800', color: COLORS.semantic.destructiveDark },
+  errorMessage: { fontSize: 12, color: COLORS.slate[600] },
+  emptyCard: { alignItems: 'center', paddingVertical: 24 },
+  emptyText: { fontSize: 13, color: COLORS.slate[500], textAlign: 'center' },
   seatsRow: { gap: 8 },
   filterLabel: { fontSize: 12, fontWeight: '600', color: COLORS.slate[600] },
   seatBtns: { flexDirection: 'row', gap: 8 },
@@ -403,7 +461,7 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     padding: 16,
     borderWidth: 1.5,
-    borderColor: '#C4B5FD',
+    borderColor: '#FECACA',
     gap: 12,
     ...SHADOWS.card,
   },
@@ -427,6 +485,11 @@ const styles = StyleSheet.create({
     width: 46,
     height: 46,
     borderRadius: 23,
+    backgroundColor: COLORS.slate[200],
+  },
+  avatarPlaceholder: {
+    alignItems: 'center',
+    justifyContent: 'center',
     backgroundColor: COLORS.slate[200],
   },
   verifiedRow: {
@@ -454,7 +517,7 @@ const styles = StyleSheet.create({
     width: 64,
     height: 46,
     borderRadius: RADIUS.md,
-    backgroundColor: '#EFF6FF',
+    backgroundColor: '#FEF2F2',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -505,7 +568,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   bookSeatPill: {
-    backgroundColor: '#1D4ED8',
+    backgroundColor: '#B91C1C',
     borderRadius: RADIUS.full,
     paddingVertical: 13,
     alignItems: 'center',

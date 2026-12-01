@@ -34,6 +34,8 @@ async_engine = create_async_engine(
     _with_driver(settings.DATABASE_URL, "asyncpg"),
     echo=False,
     future=True,
+    pool_pre_ping=True,
+    pool_recycle=300,
     connect_args=async_connect_args,
 )
 
@@ -49,6 +51,8 @@ AsyncSessionLocal = async_sessionmaker(
 sync_engine = create_engine(
     _with_driver(sync_database_url, "psycopg2"),
     echo=False,
+    pool_pre_ping=True,
+    pool_recycle=300,
     connect_args={"check_same_thread": False} if "sqlite" in sync_database_url else {},
 )
 

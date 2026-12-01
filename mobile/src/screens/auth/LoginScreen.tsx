@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  Alert,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -19,26 +18,52 @@ import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { Input } from '../../components/ui/Input';
-import { sendOtp, verifyOtp, setAuthToken } from '../../services/api';
+import { sendOtp, verifyOtp } from '../../services/api';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { UserRole } from '../../types';
 import { COLORS, RADIUS } from '../../theme/tokens';
 
 type NavProp = NativeStackNavigationProp<RootStackParamList>;
 
+const ROLE_DEMO_ACCOUNTS: Record<
+  UserRole,
+  { label: string; name: string; phone: string; portalLabel: string }
+> = {
+  passenger: {
+    label: 'Passenger',
+    name: 'Aarav Sharma',
+    phone: '9876543210',
+    portalLabel: 'City Rides & Carpool',
+  },
+  driver: {
+    label: 'Driver',
+    name: 'Vikram Singh',
+    phone: '9811122334',
+    portalLabel: 'Driver Cockpit & Radar',
+  },
+  admin: {
+    label: 'Admin',
+    name: 'GOHOP Operations Admin',
+    phone: '9000000001',
+    portalLabel: 'Admin Operations',
+  },
+};
+
 export const LoginScreen: React.FC = () => {
   const navigation = useNavigation<NavProp>();
-  const { loginWithBackend, loginAs } = useAuthStore();
+  const { loginWithBackend, setSession } = useAuthStore();
 
-  const [phoneNumber, setPhoneNumber] = React.useState('');
+  const [selectedRole, setSelectedRole] = React.useState<UserRole>('passenger');
+  const [phoneNumber, setPhoneNumber] = React.useState(ROLE_DEMO_ACCOUNTS.passenger.phone);
   const [step, setStep] = React.useState<'phone' | 'otp'>('phone');
   const [otp, setOtp] = React.useState('');
   const [otpHint, setOtpHint] = React.useState('');
   const [loading, setLoading] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
 
   const navigateByRole = (role: UserRole) => {
     if (role === 'passenger') {
-      navigation.reset({ index: 0, routes: [{ name: 'PassengerTabs' }] });
+      navigation.reset({ index: 0, routes: [{ name: 'Landing' }] });
     } else if (role === 'driver') {
       navigation.reset({ index: 0, routes: [{ name: 'DriverTabs' }] });
     } else {
@@ -46,30 +71,42 @@ export const LoginScreen: React.FC = () => {
     }
   };
 
+  const handleSelectCategory = (role: UserRole) => {
+    setSelectedRole(role);
+    setPhoneNumber(ROLE_DEMO_ACCOUNTS[role].phone);
+    setStep('phone');
+    setOtp('');
+    setError(null);
+  };
+
   const handleRoleSelect = async (role: UserRole) => {
+    setSelectedRole(role);
     setLoading(true);
-    await loginWithBackend(role);
-    setLoading(false);
-    navigateByRole(role);
+    setError(null);
+    try {
+      await loginWithBackend(role);
+      navigateByRole(role);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Unable to sign in.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleSendOtp = async () => {
-    if (phoneNumber.trim().length < 10) {
-      Alert.alert('Invalid Phone', 'Please enter a valid 10-digit mobile number.');
+    if (phoneNumber.length !== 10) {
+      setError('Enter a valid 10-digit mobile number.');
       return;
     }
     setLoading(true);
+    setError(null);
     try {
-      const res: any = await sendOtp(`+91${phoneNumber.trim()}`);
-      // Dev mode: backend returns otp when no SMS gateway is configured
-      if (res?.otp) {
-        setOtpHint(`Dev mode OTP: ${res.otp}`);
-      } else {
-        setOtpHint(`OTP sent to +91 ${phoneNumber.trim()}`);
-      }
+      await sendOtp(`+91${phoneNumber}`);
+      setOtpHint(`OTP sent to +91 ${phoneNumber}`);
+      setOtp('');
       setStep('otp');
-    } catch {
-      Alert.alert('Error', 'Could not send OTP. Make sure the backend is running.');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Could not send the OTP.');
     } finally {
       setLoading(false);
     }
@@ -77,25 +114,17 @@ export const LoginScreen: React.FC = () => {
 
   const handleVerifyOtp = async () => {
     if (otp.trim().length !== 4) {
-      Alert.alert('Invalid OTP', 'Please enter the 4-digit OTP.');
+      setError('Enter the 4-digit OTP.');
       return;
     }
     setLoading(true);
+    setError(null);
     try {
-      const res: any = await verifyOtp(`+91${phoneNumber.trim()}`, otp.trim());
-      if (res?.access_token) {
-        setAuthToken(res.access_token);
-        const role = res.user?.role || 'passenger';
-        loginAs(role, {
-          id: res.user?.id,
-          name: res.user?.profile?.full_name || `User ${phoneNumber.slice(-4)}`,
-          phone: `+91 ${phoneNumber.trim()}`,
-          role,
-        });
-        navigateByRole(role);
-      }
-    } catch (e: any) {
-      Alert.alert('Invalid OTP', e?.message || 'Please check the OTP and try again.');
+      const session = await verifyOtp(`+91${phoneNumber}`, otp.trim());
+      setSession(session);
+      navigateByRole(session.user.role);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Please check the OTP and try again.');
     } finally {
       setLoading(false);
     }
@@ -127,25 +156,47 @@ export const LoginScreen: React.FC = () => {
               Sign in to access your city rides, carpools, or driver portal.
             </Text>
 
-            {/* Quick One-Click Demo Logins */}
+            {/* Role Category & Demo Logins */}
             <View style={styles.demoBox}>
               <View style={styles.demoTitleRow}>
                 <Sparkles size={14} color={COLORS.semantic.amber600} />
-                <Text style={styles.demoTitle}>Quick One-Click Demo Logins:</Text>
+                <Text style={styles.demoTitle}>Select Login Category:</Text>
               </View>
               <View style={styles.demoBtnRow}>
-                {(['passenger', 'driver', 'admin'] as const).map((r) => (
-                  <TouchableOpacity
-                    key={r}
-                    disabled={loading}
-                    onPress={() => handleRoleSelect(r)}
-                    style={styles.demoBtn}
-                  >
-                    <Text style={styles.demoBtnText}>
-                      {r.charAt(0).toUpperCase() + r.slice(1)}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
+                {(['passenger', 'driver', 'admin'] as const).map((r) => {
+                  const isActive = selectedRole === r;
+                  return (
+                    <TouchableOpacity
+                      key={r}
+                      disabled={loading}
+                      onPress={() => handleSelectCategory(r)}
+                      style={[styles.demoBtn, isActive && styles.demoBtnActive]}
+                    >
+                      <Text style={[styles.demoBtnText, isActive && styles.demoBtnTextActive]}>
+                        {ROLE_DEMO_ACCOUNTS[r].label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+              <View style={styles.roleCredBox}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.roleCredName}>
+                    {ROLE_DEMO_ACCOUNTS[selectedRole].name}
+                  </Text>
+                  <Text style={styles.roleCredMeta}>
+                    +91 {ROLE_DEMO_ACCOUNTS[selectedRole].phone} ·{' '}
+                    {ROLE_DEMO_ACCOUNTS[selectedRole].portalLabel}
+                  </Text>
+                </View>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  loading={loading}
+                  onPress={() => handleRoleSelect(selectedRole)}
+                >
+                  Login as {ROLE_DEMO_ACCOUNTS[selectedRole].label}
+                </Button>
               </View>
             </View>
 
@@ -161,8 +212,11 @@ export const LoginScreen: React.FC = () => {
                       keyboardType="phone-pad"
                       maxLength={10}
                       value={phoneNumber}
-                      onChangeText={setPhoneNumber}
+                      onChangeText={(value) =>
+                        setPhoneNumber(value.replace(/\D/g, '').slice(0, 10))
+                      }
                       placeholder="10-digit mobile"
+                      editable={!loading}
                     />
                   </View>
                 </View>
@@ -182,7 +236,13 @@ export const LoginScreen: React.FC = () => {
               <View style={styles.form}>
                 <View style={styles.otpHeader}>
                   <Text style={styles.otpLabel}>Enter 4-Digit OTP</Text>
-                  <TouchableOpacity onPress={() => setStep('phone')}>
+                  <TouchableOpacity
+                    disabled={loading}
+                    onPress={() => {
+                      setError(null);
+                      setStep('phone');
+                    }}
+                  >
                     <Text style={styles.changeNum}>Change Number</Text>
                   </TouchableOpacity>
                 </View>
@@ -190,8 +250,9 @@ export const LoginScreen: React.FC = () => {
                   keyboardType="number-pad"
                   maxLength={4}
                   value={otp}
-                  onChangeText={setOtp}
+                  onChangeText={(value) => setOtp(value.replace(/\D/g, '').slice(0, 4))}
                   style={styles.otpInput}
+                  editable={!loading}
                 />
                 <Text style={styles.otpHint}>{otpHint || 'Check your phone for the OTP'}</Text>
                 <Button
@@ -205,6 +266,8 @@ export const LoginScreen: React.FC = () => {
                 </Button>
               </View>
             )}
+
+            {error && <Text style={styles.errorText}>{error}</Text>}
 
             <View style={styles.footer}>
               <Text style={styles.footerText}>Don't have an account yet? </Text>
@@ -256,7 +319,25 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     alignItems: 'center',
   },
+  demoBtnActive: {
+    backgroundColor: COLORS.brand.yellow,
+    borderColor: COLORS.brand.yellow,
+  },
   demoBtnText: { fontSize: 12, fontWeight: '700', color: COLORS.brand.navy },
+  demoBtnTextActive: { color: COLORS.white },
+  roleCredBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.semantic.amber200,
+    borderRadius: RADIUS.md,
+    padding: 10,
+  },
+  roleCredName: { fontSize: 13, fontWeight: '800', color: COLORS.brand.navy },
+  roleCredMeta: { fontSize: 11, fontWeight: '600', color: COLORS.slate[500], marginTop: 2 },
   form: { gap: 12, marginTop: 4 },
   phoneRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
   countryCode: {
@@ -285,4 +366,5 @@ const styles = StyleSheet.create({
   footerLink: { fontSize: 12, fontWeight: '800', color: COLORS.brand.navy },
   backHome: { alignItems: 'center', paddingTop: 4 },
   backHomeText: { fontSize: 12, fontWeight: '700', color: COLORS.slate[500] },
+  errorText: { color: COLORS.semantic.destructiveDark, fontSize: 12, fontWeight: '600' },
 });

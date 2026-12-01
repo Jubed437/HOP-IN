@@ -46,7 +46,7 @@ export const SimulatedMap: React.FC<SimulatedMapProps> = ({
       <Svg style={StyleSheet.absoluteFill} viewBox="0 0 360 220" preserveAspectRatio="xMidYMid slice">
         <Defs>
           <Pattern id="dotGrid" width="18" height="18" patternUnits="userSpaceOnUse">
-            <Circle cx="2" cy="2" r="1.1" fill="rgba(56,189,248,0.28)" />
+            <Circle cx="2" cy="2" r="1.1" fill="rgba(248,113,113,0.2)" />
           </Pattern>
         </Defs>
         <Rect width="360" height="220" fill={COLORS.slate[900]} />

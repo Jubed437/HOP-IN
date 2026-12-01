@@ -27,4 +27,4 @@ By default (`src/services/api.ts`):
 - **iOS Simulator**: `http://localhost:8000/api/v1`
 - **Physical Device (Expo Go)**: Copy `.env.example` to `.env` and set `EXPO_PUBLIC_API_BASE_URL=http://<YOUR_PC_LAN_IP>:8000/api/v1`.
 
-When the FastAPI backend is offline, the app automatically falls back to mock data so all screens and flows remain testable.
+Some screens use bundled demo data; API-backed screens require a reachable backend and show a retry option when a request fails.

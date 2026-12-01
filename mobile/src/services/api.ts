@@ -2,13 +2,20 @@ import axios from 'axios';
 import { Platform } from 'react-native';
 import {
   AdminOverviewData,
+  AuthSessionResponse,
+  OtpSendResponse,
   CarpoolAmenity,
   CarpoolRide,
   DriverEarningsSummary,
+  FareEstimate,
+  GeocodedLocation,
   HistoryTrip,
+  PayoutResponse,
+  RegisterUserRequest,
+  RideResponse,
   UserRole,
+  WalletBalance,
 } from '../types';
-import { MOCK_CARPOOL_RIDES } from './mockData';
 
 // Android emulator maps 10.0.2.2 to host machine localhost; iOS simulator uses localhost.
 // Override via EXPO_PUBLIC_API_BASE_URL when running on a physical device over LAN.
@@ -26,7 +33,7 @@ const getDefaultBaseUrl = (): string => {
 
 export const api = axios.create({
   baseURL: getDefaultBaseUrl(),
-  timeout: 6000,
+  timeout: 20000,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -40,114 +47,163 @@ export const setAuthToken = (token: string | null) => {
   }
 };
 
-const safeCall = async <T>(fn: () => Promise<{ data: T }>, fallback?: T): Promise<T> => {
+interface ApiValidationIssue {
+  loc?: Array<string | number>;
+  msg?: string;
+}
+
+interface ApiErrorBody {
+  detail?: string | ApiValidationIssue[];
+}
+
+const getApiErrorMessage = (error: unknown): string => {
+  if (axios.isAxiosError<ApiErrorBody>(error)) {
+    const detail = error.response?.data?.detail;
+    if (typeof detail === 'string') return detail;
+    if (Array.isArray(detail)) {
+      return detail.map((issue) => issue.msg || 'Invalid request').join('. ');
+    }
+    return error.message || 'API request failed';
+  }
+  return error instanceof Error ? error.message : 'API request failed';
+};
+
+const safeCall = async <T>(fn: () => Promise<{ data: T }>): Promise<T> => {
   try {
     const response = await fn();
     return response.data;
   } catch (e: unknown) {
-    if (fallback !== undefined) {
-      return fallback;
-    }
-    const err = e as { response?: { data?: { detail?: string } }; message?: string };
-    const msg = err?.response?.data?.detail || err?.message || 'API request failed';
-    throw new Error(msg);
+    throw new Error(getApiErrorMessage(e));
   }
 };
 
 // Normalize backend carpool schema (snake_case) to mobile UI shape (camelCase)
-const normalizeCarpool = (raw: Record<string, any>): CarpoolRide => {
-  if (raw.origin && raw.destination) {
-    return raw as CarpoolRide;
+const requiredString = (raw: Record<string, unknown>, key: string): string => {
+  const value = raw[key];
+  if (typeof value !== 'string' || value.length === 0) {
+    throw new Error(`The server returned a carpool without ${key}.`);
   }
+  return value;
+};
+
+const requiredNumber = (raw: Record<string, unknown>, key: string): number => {
+  const value = raw[key];
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new Error(`The server returned a carpool with an invalid ${key}.`);
+  }
+  return value;
+};
+
+const requiredBoolean = (raw: Record<string, unknown>, key: string): boolean => {
+  const value = raw[key];
+  if (typeof value !== 'boolean') {
+    throw new Error(`The server returned a carpool without ${key}.`);
+  }
+  return value;
+};
+
+const formatApiDate = (value: unknown, key: string): string => {
+  if (typeof value !== 'string' || Number.isNaN(Date.parse(value))) {
+    throw new Error(`The server returned a carpool with an invalid ${key}.`);
+  }
+  return new Date(value).toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+};
+
+const normalizeCarpool = (raw: Record<string, unknown>): CarpoolRide => {
   const amenitiesRaw = Array.isArray(raw.amenities)
     ? raw.amenities
     : typeof raw.amenities === 'string'
       ? raw.amenities.split(',').map((s: string) => s.trim())
-      : ['ac'];
+      : [];
 
   return {
-    id: String(raw.id),
-    driverId: String(raw.driver_id || 'drv_01'),
-    driverName: raw.driver_name || 'Verified Driver',
-    driverAvatar:
-      raw.driver_avatar ||
-      'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=250',
-    driverRating: Number(raw.driver_rating ?? 4.9),
-    driverTotalRides: Number(raw.driver_total_rides ?? 25),
-    carModel: raw.car_model || 'Honda City (Silver)',
-    carPlateNumber: raw.car_plate_number || 'KA 03 MN 4591',
+    id: requiredString(raw, 'id'),
+    driverId: requiredString(raw, 'driver_id'),
+    driverName: typeof raw.driver_name === 'string' ? raw.driver_name : null,
+    driverAvatar: typeof raw.driver_avatar === 'string' ? raw.driver_avatar : null,
+    driverRating: typeof raw.driver_rating === 'number' ? raw.driver_rating : null,
+    driverTotalRides:
+      typeof raw.driver_total_rides === 'number' ? raw.driver_total_rides : null,
+    driverVerificationStatus:
+      typeof raw.driver_verification_status === 'string'
+        ? raw.driver_verification_status
+        : null,
+    carModel: typeof raw.car_model === 'string' ? raw.car_model : null,
+    carPlateNumber: typeof raw.car_plate_number === 'string' ? raw.car_plate_number : null,
     origin: {
-      address: raw.origin_address || 'City Hub',
-      city: raw.origin_city || 'Bengaluru',
+      address: requiredString(raw, 'origin_address'),
+      city: requiredString(raw, 'origin_city'),
     },
     destination: {
-      address: raw.destination_address || 'Central Stand',
-      city: raw.destination_city || 'Mysuru',
+      address: requiredString(raw, 'destination_address'),
+      city: requiredString(raw, 'destination_city'),
     },
-    departureTime: raw.departure_time
-      ? new Date(raw.departure_time).toLocaleString('en-IN', {
-          month: 'short',
-          day: 'numeric',
-          hour: '2-digit',
-          minute: '2-digit',
-        })
-      : 'Today, 05:30 PM',
-    estimatedArrival: raw.estimated_arrival
-      ? new Date(raw.estimated_arrival).toLocaleString('en-IN', {
-          month: 'short',
-          day: 'numeric',
-          hour: '2-digit',
-          minute: '2-digit',
-        })
-      : 'Later Today',
-    availableSeats: Number(raw.available_seats ?? 3),
-    totalSeats: Number(raw.total_seats ?? 4),
-    pricePerSeat: Number(raw.price_per_seat ?? 420),
+    departureTime: formatApiDate(raw.departure_time, 'departure_time'),
+    estimatedArrival:
+      typeof raw.estimated_arrival === 'string'
+        ? formatApiDate(raw.estimated_arrival, 'estimated_arrival')
+      : null,
+    availableSeats: requiredNumber(raw, 'available_seats'),
+    totalSeats: requiredNumber(raw, 'total_seats'),
+    pricePerSeat: requiredNumber(raw, 'price_per_seat'),
     amenities: amenitiesRaw as CarpoolAmenity[],
-    instantBooking: Boolean(raw.instant_booking ?? true),
+    instantBooking: requiredBoolean(raw, 'instant_booking'),
   };
 };
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
 // Auth endpoints
-export const sendOtp = async (phone: string) =>
-  safeCall(() => api.post('/auth/otp/send', { phone }));
+export const sendOtp = async (phone: string): Promise<OtpSendResponse> =>
+  safeCall(() => api.post<OtpSendResponse>('/auth/otp/send', { phone }));
 
-export const verifyOtp = async (phone: string, otp: string) =>
-  safeCall(() => api.post('/auth/otp/verify', { phone, otp }));
+export const verifyOtp = async (phone: string, otp: string): Promise<AuthSessionResponse> =>
+  safeCall(() => api.post<AuthSessionResponse>('/auth/otp/verify', { phone, otp }));
 
-export const demoLogin = async (role: UserRole) =>
-  safeCall(() => api.post('/auth/demo-login', { role }));
+export const demoLogin = async (role: UserRole): Promise<AuthSessionResponse> =>
+  safeCall(() => api.post<AuthSessionResponse>('/auth/demo-login', { role }));
+
+export const registerUser = async (
+  payload: RegisterUserRequest
+): Promise<AuthSessionResponse> =>
+  safeCall(() => api.post<AuthSessionResponse>('/auth/register', payload));
 
 // Admin endpoints
 export const fetchAdminOverview = async (): Promise<AdminOverviewData> =>
-  safeCall(() => api.get('/admin/overview'));
+  safeCall(() => api.get<AdminOverviewData>('/admin/overview'));
 
 // User endpoints
 export const fetchUserHistory = async (): Promise<HistoryTrip[]> =>
-  safeCall(() => api.get('/users/me/history'));
+  safeCall(() => api.get<HistoryTrip[]>('/users/me/history'));
 
 // Wallet endpoints
-export const fetchWalletBalance = async () =>
-  safeCall(() => api.get('/wallet/balance'), { balance: 500, currency: 'INR' });
+export const fetchWalletBalance = async (): Promise<WalletBalance> =>
+  safeCall(() => api.get<WalletBalance>('/wallet/balance'));
 
-export const requestInstantPayout = async (amount: number, upiId: string) =>
-  safeCall(
-    () => api.post('/wallet/payout', { amount, upi_id: upiId }),
-    {
-      id: `pay_${Date.now()}`,
-      amount,
-      upi_id: upiId,
-      status: 'processed',
-      reference_no: `UPI${Math.floor(10000000 + Math.random() * 89999999)}`,
-    }
-  );
+export const requestInstantPayout = async (
+  amount: number,
+  upiId: string
+): Promise<PayoutResponse> =>
+  safeCall(() => api.post<PayoutResponse>('/wallet/payout', { amount, upi_id: upiId }));
 
 // Driver endpoints
 export const updateDriverDuty = async (isOnline: boolean, lat?: number, lng?: number) =>
-  safeCall(() => api.patch('/drivers/duty', { is_online: isOnline, lat, lng }));
+  safeCall(() =>
+    api.patch<{ driver_id: string; is_online: boolean }>('/drivers/duty', {
+      is_online: isOnline,
+      lat,
+      lng,
+    })
+  );
 
 export const fetchDriverEarnings = async (): Promise<DriverEarningsSummary> =>
-  safeCall(() => api.get('/drivers/earnings'));
+  safeCall(() => api.get<DriverEarningsSummary>('/drivers/earnings'));
 
 // Carpool endpoints
 export const fetchCarpoolRides = async (params?: {
@@ -156,9 +212,16 @@ export const fetchCarpoolRides = async (params?: {
   seats?: number;
   instant_only?: boolean;
 }): Promise<CarpoolRide[]> => {
-  const response = await api.get('/carpools/search', { params });
-  const list = Array.isArray(response.data) ? response.data : [];
-  return list.map(normalizeCarpool);
+  const list = await safeCall(() => api.get<unknown[]>('/carpools/search', { params }));
+  if (!Array.isArray(list)) {
+    throw new Error('The server returned an invalid carpool list.');
+  }
+  return list.map((item) => {
+    if (!isRecord(item)) {
+      throw new Error('The server returned an invalid carpool item.');
+    }
+    return normalizeCarpool(item);
+  });
 };
 
 export const publishCarpoolRide = async (payload: {
@@ -170,10 +233,9 @@ export const publishCarpoolRide = async (payload: {
   total_seats: number;
   price_per_seat: number;
   instant_booking?: boolean;
-}) => {
-  const response = await api.post('/carpools/publish', payload);
-  return normalizeCarpool(response.data);
-};
+}): Promise<CarpoolRide> =>
+  safeCall(() => api.post<Record<string, unknown>>('/carpools/publish', payload))
+    .then(normalizeCarpool);
 
 export const bookCarpoolSeat = async (carpoolId: string, seatsCount = 1) =>
   safeCall(() => api.post(`/carpools/${carpoolId}/book`, { seats_count: seatsCount }));
@@ -182,7 +244,13 @@ export const bookCarpoolSeat = async (carpoolId: string, seatsCount = 1) =>
 export const estimateFare = async (payload: {
   pickup: { address: string; lat: number; lng: number; city?: string };
   dropoff: { address: string; lat: number; lng: number; city?: string };
-}) => safeCall(() => api.post('/rides/estimate-fare', payload));
+}): Promise<FareEstimate[]> =>
+  safeCall(() => api.post<FareEstimate[]>('/rides/estimate-fare', payload));
+
+export const geocodeAddress = async (address: string): Promise<GeocodedLocation> =>
+  safeCall(() =>
+    api.post<GeocodedLocation>('/locations/geocode', { address }, { timeout: 12000 })
+  );
 
 export const requestRide = async (payload: {
   pickup_address: string;
@@ -192,7 +260,8 @@ export const requestRide = async (payload: {
   dropoff_lat: number;
   dropoff_lng: number;
   vehicle_type: string;
-}) => safeCall(() => api.post('/rides/request', payload));
+}): Promise<RideResponse> =>
+  safeCall(() => api.post<RideResponse>('/rides/request', payload));
 
 export const cancelRideApi = async (rideId: string) =>
   safeCall(() => api.post(`/rides/${rideId}/cancel`));
