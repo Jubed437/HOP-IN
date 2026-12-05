@@ -7,11 +7,11 @@ from app.core.database import get_db
 from app.core.security import get_current_user_dep
 from app.models.carpool import CarpoolRide, CarpoolBooking
 from app.models.driver import Driver
-from app.models.user import UserProfile
+from app.models.user import User, UserProfile
 from app.models.vehicle import Vehicle
 from app.schemas.carpool import (
     CarpoolCreate, CarpoolResponse,
-    CarpoolBookingCreate, CarpoolBookingResponse
+    CarpoolBookingCreate, CarpoolBookingResponse, DriverCarpoolResponse
 )
 
 router = APIRouter()
@@ -58,6 +58,54 @@ async def search_carpools(
             "car_plate_number": vehicle.plate_number if vehicle else None,
         }
         for carpool, driver, profile, vehicle in rides
+    ]
+
+@router.get("/mine", response_model=List[DriverCarpoolResponse])
+async def list_driver_carpools(
+    db: AsyncSession = Depends(get_db),
+    current_user: dict = Depends(current_user_dep),
+):
+    """Returns this driver's published intercity rides and passenger bookings."""
+    driver_result = await db.execute(
+        select(Driver).where(Driver.user_id == current_user["user_id"])
+    )
+    driver = driver_result.scalar_one_or_none()
+    if not driver:
+        raise HTTPException(status_code=403, detail="Only drivers can view their intercity rides")
+
+    ride_result = await db.execute(
+        select(CarpoolRide)
+        .where(CarpoolRide.driver_id == driver.id)
+        .order_by(CarpoolRide.departure_time.asc())
+    )
+    rides = ride_result.scalars().all()
+    if not rides:
+        return []
+
+    bookings_result = await db.execute(
+        select(CarpoolBooking, User, UserProfile)
+        .join(User, CarpoolBooking.passenger_id == User.id)
+        .outerjoin(UserProfile, User.id == UserProfile.user_id)
+        .where(CarpoolBooking.carpool_ride_id.in_([ride.id for ride in rides]))
+        .order_by(CarpoolBooking.created_at.desc())
+    )
+    bookings_by_ride: dict[str, list[dict]] = {}
+    for booking, passenger, profile in bookings_result.all():
+        bookings_by_ride.setdefault(booking.carpool_ride_id, []).append(
+            {
+                **CarpoolBookingResponse.model_validate(booking).model_dump(),
+                "passenger_name": (
+                    profile.full_name if profile else passenger.phone or "Passenger"
+                ),
+            }
+        )
+
+    return [
+        {
+            **CarpoolResponse.model_validate(ride).model_dump(),
+            "bookings": bookings_by_ride.get(ride.id, []),
+        }
+        for ride in rides
     ]
 
 @router.post("/publish", response_model=CarpoolResponse)

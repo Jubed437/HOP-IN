@@ -1,9 +1,11 @@
 import React from 'react';
 import {
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
+  TextStyle,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -182,6 +184,8 @@ export const LandingScreen: React.FC = () => {
                   onChangeText={setPickupInput}
                   placeholder={t.pickupPlaceholder}
                   placeholderTextColor={COLORS.slate[400]}
+                  cursorColor={COLORS.brand.navy}
+                  selectionColor={COLORS.brand.yellow}
                   style={styles.pillInput}
                 />
               </View>
@@ -193,6 +197,8 @@ export const LandingScreen: React.FC = () => {
                   onChangeText={setDropoffInput}
                   placeholder={t.destinationPlaceholder}
                   placeholderTextColor={COLORS.slate[400]}
+                  cursorColor={COLORS.brand.navy}
+                  selectionColor={COLORS.brand.yellow}
                   style={styles.pillInput}
                 />
               </View>
@@ -417,6 +423,13 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: COLORS.brand.navy,
     padding: 0,
+    ...(Platform.OS === 'web'
+      ? ({
+          outlineStyle: 'none',
+          outlineWidth: 0,
+          caretColor: COLORS.brand.navy,
+        } as unknown as TextStyle)
+      : {}),
   },
   vehicleGrid: {
     flexDirection: 'row',

@@ -68,6 +68,83 @@ class RideResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-class RideCompleteRequest(BaseModel):
+class RideCounterpartResponse(BaseModel):
+    id: str
+    name: str
+    phone: Optional[str] = None
+    rating: float
+    total_trips: int
+    avatar_url: Optional[str] = None
+    vehicle_model: Optional[str] = None
+    vehicle_plate: Optional[str] = None
+
+
+class RideInteractionResponse(RideResponse):
+    counterpart: Optional[RideCounterpartResponse] = None
+
+
+class RideOfferResponse(BaseModel):
+    id: str
+    ride_code: str
+    vehicle_type: str
+    pickup_address: str
+    pickup_lat: float
+    pickup_lng: float
+    pickup_distance_km: Optional[float] = None
+    dropoff_address: str
+    distance_km: float
+    duration_mins: int
+    estimated_fare: float
+    created_at: datetime
+
+
+class DriverRadarLocation(BaseModel):
+    lat: float
+    lng: float
+
+
+class DriverRideBoardResponse(BaseModel):
+    offers: List[RideOfferResponse]
+    active_ride: Optional[RideInteractionResponse] = None
+    driver_location: Optional[DriverRadarLocation] = None
+
+
+class RideChatSendRequest(BaseModel):
+    message_text: str
+
+    @field_validator("message_text")
+    @classmethod
+    def validate_message_text(cls, value: str) -> str:
+        message = value.strip()
+        if not message or len(message) > 1000:
+            raise ValueError("message_text must contain 1 to 1000 characters")
+        return message
+
+
+class RideChatMessageResponse(BaseModel):
+    id: str
+    sender_id: str
+    message_text: str
+    created_at: datetime
+
+
+class RideStartRequest(BaseModel):
     otp: str
-    actual_distance_km: Optional[float] = None
+
+    @field_validator("otp")
+    @classmethod
+    def validate_otp(cls, value: str) -> str:
+        if len(value) != 4 or not value.isdigit():
+            raise ValueError("otp must be a 4-digit PIN")
+        return value
+
+
+class RideRatingRequest(BaseModel):
+    rating: int
+
+    @field_validator("rating")
+    @classmethod
+    def validate_rating(cls, value: int) -> int:
+        if value < 1 or value > 5:
+            raise ValueError("rating must be between 1 and 5")
+        return value

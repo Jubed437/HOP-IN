@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 from typing import Optional, List
-from sqlalchemy import String, Numeric, Integer, ForeignKey, Text, DateTime
+from sqlalchemy import String, Numeric, Integer, ForeignKey, Text, DateTime, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.database import Base
 from app.models.base import TimestampMixin
@@ -47,3 +47,16 @@ class RideStatusHistory(Base):
     timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
 
     ride: Mapped["Ride"] = relationship("Ride", back_populates="history")
+
+
+class RideDriverDecline(Base):
+    __tablename__ = "ride_driver_declines"
+    __table_args__ = (UniqueConstraint("ride_id", "driver_id"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    ride_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("rides.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    driver_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("drivers.id", ondelete="CASCADE"), nullable=False, index=True
+    )

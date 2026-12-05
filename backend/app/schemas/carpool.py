@@ -1,6 +1,6 @@
 from typing import Optional, List
 from datetime import datetime, timezone
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class CarpoolCreate(BaseModel):
@@ -85,3 +85,11 @@ class CarpoolBookingResponse(BaseModel):
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class DriverCarpoolBookingResponse(CarpoolBookingResponse):
+    passenger_name: Optional[str] = None
+
+
+class DriverCarpoolResponse(CarpoolResponse):
+    bookings: List[DriverCarpoolBookingResponse] = Field(default_factory=list)

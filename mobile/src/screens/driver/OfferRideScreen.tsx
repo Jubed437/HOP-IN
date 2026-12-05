@@ -82,7 +82,7 @@ export const OfferRideScreen: React.FC = () => {
       <HeaderBar
         variant="dark"
         roleLabel="Publish"
-        onLogoPress={() => navigation.navigate('Landing')}
+        onLogoPress={() => navigation.navigate('DriverTabs', { screen: 'DriverDashboard' })}
         onLogout={() => {
           logout();
           navigation.reset({ index: 0, routes: [{ name: 'Login' }] });
