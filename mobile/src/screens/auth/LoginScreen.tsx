@@ -37,8 +37,8 @@ const ROLE_DEMO_ACCOUNTS: Record<
   },
   driver: {
     label: 'Driver',
-    name: 'Vikram Singh',
-    phone: '9811122334',
+    name: 'Afrid',
+    phone: '8688501270',
     portalLabel: 'Driver Cockpit & Radar',
   },
   admin: {
@@ -101,9 +101,14 @@ export const LoginScreen: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      await sendOtp(`+91${phoneNumber}`);
-      setOtpHint(`OTP sent to +91 ${phoneNumber}`);
-      setOtp('');
+      const response = await sendOtp(`+91${phoneNumber}`);
+      if (response.otp) {
+        setOtp(response.otp);
+        setOtpHint(`TEST OTP: ${response.otp} (development only; SMS is not configured)`);
+      } else {
+        setOtp('');
+        setOtpHint(`OTP sent to +91 ${phoneNumber}`);
+      }
       setStep('otp');
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Could not send the OTP.');
@@ -354,7 +359,17 @@ const styles = StyleSheet.create({
   otpLabel: { fontSize: 11, fontWeight: '700', color: COLORS.slate[600], textTransform: 'uppercase' },
   changeNum: { fontSize: 12, fontWeight: '700', color: COLORS.brand.navy },
   otpInput: { textAlign: 'center', fontSize: 20, fontWeight: '800', letterSpacing: 8 },
-  otpHint: { fontSize: 11, fontWeight: '600', color: COLORS.brand.greenDark },
+  otpHint: {
+    backgroundColor: COLORS.semantic.amber50,
+    borderColor: COLORS.semantic.amber200,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    color: COLORS.semantic.amber900,
+    fontSize: 12,
+    fontWeight: '800',
+    padding: 10,
+    textAlign: 'center',
+  },
   footer: {
     flexDirection: 'row',
     justifyContent: 'center',

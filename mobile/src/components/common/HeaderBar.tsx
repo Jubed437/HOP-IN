@@ -9,6 +9,7 @@ interface HeaderBarProps {
   roleLabel?: string;
   rightActionLabel?: string;
   onRightAction?: () => void;
+  rightAccessory?: React.ReactNode;
   onLogoPress?: () => void;
   onLogout?: () => void;
 }
@@ -18,6 +19,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   roleLabel,
   rightActionLabel,
   onRightAction,
+  rightAccessory,
   onLogoPress,
   onLogout,
 }) => {
@@ -63,6 +65,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
       </View>
 
       <View style={styles.right}>
+        {rightAccessory}
         {rightActionLabel && onRightAction && (
           <TouchableOpacity
             onPress={onRightAction}

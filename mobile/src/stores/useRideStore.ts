@@ -9,13 +9,15 @@ interface RideState {
   status: RideStatus | 'idle';
   activeRideId: string | null;
   rideCode: string | null;
+  ride: RideResponse | null;
   fareEstimate: number | null;
   error: string | null;
   setPickup: (location: LocationPoint | null) => void;
   setDropoff: (location: LocationPoint | null) => void;
   setSelectedRideType: (type: CityRideType) => void;
+  setRide: (ride: RideResponse | null) => void;
   requestRide: () => Promise<void>;
-  cancelRide: () => Promise<void>;
+  cancelRide: (reason: string) => Promise<void>;
   resetRide: () => void;
 }
 
@@ -26,11 +28,20 @@ export const useRideStore = create<RideState>((set, get) => ({
   status: 'idle',
   activeRideId: null,
   rideCode: null,
+  ride: null,
   fareEstimate: null,
   error: null,
   setPickup: (pickup) => set({ pickup }),
   setDropoff: (dropoff) => set({ dropoff }),
   setSelectedRideType: (selectedRideType) => set({ selectedRideType }),
+  setRide: (ride) =>
+    set({
+      ride,
+      status: ride?.status ?? 'idle',
+      activeRideId: ride?.id ?? null,
+      rideCode: ride?.ride_code ?? null,
+      error: null,
+    }),
   requestRide: async () => {
     const { pickup, dropoff, selectedRideType } = get();
     const pickupLat = pickup?.lat;
@@ -64,6 +75,7 @@ export const useRideStore = create<RideState>((set, get) => ({
         vehicle_type: selectedRideType,
       });
       set({
+        ride: res,
         status: res.status,
         activeRideId: res.id,
         rideCode: res.ride_code,
@@ -72,11 +84,11 @@ export const useRideStore = create<RideState>((set, get) => ({
       set({ status: 'idle', error: e instanceof Error ? e.message : 'Failed to request ride' });
     }
   },
-  cancelRide: async () => {
+  cancelRide: async (reason) => {
     const { activeRideId } = get();
     if (activeRideId) {
       try {
-        await cancelRideApi(activeRideId);
+        await cancelRideApi(activeRideId, reason);
       } catch (e: unknown) {
         set({
           error: e instanceof Error ? e.message : 'Failed to cancel ride',
@@ -84,13 +96,14 @@ export const useRideStore = create<RideState>((set, get) => ({
         return;
       }
     }
-    set({ status: 'idle', activeRideId: null, rideCode: null, error: null });
+    set({ status: 'idle', activeRideId: null, rideCode: null, ride: null, error: null });
   },
   resetRide: () =>
     set({
       status: 'idle',
       activeRideId: null,
       rideCode: null,
+      ride: null,
       pickup: null,
       dropoff: null,
       error: null,

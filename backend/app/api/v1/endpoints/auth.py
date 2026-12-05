@@ -1,8 +1,10 @@
 import random
+import uuid
 from datetime import timedelta
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import (
     create_access_token, get_password_hash, verify_password,
@@ -11,6 +13,7 @@ from app.core.security import (
 from app.models.user import User, UserProfile
 from app.models.driver import Driver
 from app.models.payment import Wallet
+from app.models.ride import Ride, RideDriverDecline
 from app.schemas.user import (
     UserCreate, UserResponse, TokenResponse,
     OtpSendRequest, OtpVerifyRequest, DemoLoginRequest, NeonSessionRequest
@@ -125,12 +128,12 @@ async def demo_login(payload: DemoLoginRequest, db: AsyncSession = Depends(get_d
     """Provides instant 1-click login for Passenger, Driver, and Admin demo roles."""
     phone_map = {
         "passenger": "+919876543210",
-        "driver": "+919811122334",
+        "driver": "+918688501270",
         "admin": "+919000000001",
     }
     name_map = {
         "passenger": "Aarav Sharma",
-        "driver": "Vikram Singh",
+        "driver": "Afrid",
         "admin": "GOHOP Operations Admin",
     }
     phone = phone_map.get(payload.role, "+919876543210")
@@ -157,7 +160,7 @@ async def demo_login(payload: DemoLoginRequest, db: AsyncSession = Depends(get_d
         if payload.role == "driver":
             driver = Driver(
                 user_id=user.id,
-                license_number="DL-KA03-20210049",
+                license_number=f"DL-DEMO-{user.id[:8].upper()}",
                 aadhaar_number="4920-1188-9922",
                 verification_status="approved",
                 is_online=True,
@@ -168,6 +171,97 @@ async def demo_login(payload: DemoLoginRequest, db: AsyncSession = Depends(get_d
 
         await db.commit()
         await db.refresh(user)
+
+    if payload.role == "driver" and settings.ENVIRONMENT.lower() == "development":
+        profile_result = await db.execute(
+            select(UserProfile).where(UserProfile.user_id == user.id)
+        )
+        profile = profile_result.scalar_one_or_none()
+        if profile:
+            profile.full_name = name_map["driver"]
+        else:
+            db.add(UserProfile(user_id=user.id, full_name=name_map["driver"]))
+
+        driver_result = await db.execute(select(Driver).where(Driver.user_id == user.id))
+        driver = driver_result.scalar_one_or_none()
+        if not driver:
+            driver = Driver(
+                user_id=user.id,
+                license_number=f"DL-DEMO-{user.id[:8].upper()}",
+                verification_status="approved",
+            )
+            db.add(driver)
+            await db.flush()
+
+        driver.is_online = True
+        driver.current_lat = 12.9591
+        driver.current_lng = 77.6974
+
+        passenger_result = await db.execute(
+            select(User).where(User.phone == phone_map["passenger"])
+        )
+        passenger = passenger_result.scalar_one_or_none()
+        if not passenger:
+            passenger = User(
+                phone=phone_map["passenger"],
+                role="passenger",
+                is_verified=True,
+            )
+            db.add(passenger)
+            await db.flush()
+            db.add_all([
+                UserProfile(user_id=passenger.id, full_name=name_map["passenger"]),
+                Wallet(user_id=passenger.id, balance=500.0),
+            ])
+
+        active_result = await db.execute(
+            select(Ride.id)
+            .where(
+                Ride.driver_id == driver.id,
+                Ride.status.in_(("accepted", "driver_arriving", "driver_arrived", "in_progress")),
+            )
+            .limit(1)
+        )
+        declined = select(RideDriverDecline.id).where(
+            RideDriverDecline.ride_id == Ride.id,
+            RideDriverDecline.driver_id == driver.id,
+        ).exists()
+        pending_demo_result = await db.execute(
+            select(Ride.id)
+            .where(
+                Ride.passenger_id == passenger.id,
+                Ride.driver_id.is_(None),
+                Ride.status == "searching",
+                Ride.ride_code.like("GH-DMO-%"),
+                ~declined,
+            )
+            .limit(1)
+        )
+        if (
+            active_result.scalar_one_or_none() is None
+            and pending_demo_result.scalar_one_or_none() is None
+        ):
+            db.add(
+                Ride(
+                    ride_code=f"GH-DMO-{uuid.uuid4().hex[:8].upper()}",
+                    passenger_id=passenger.id,
+                    driver_id=None,
+                    vehicle_type="bike",
+                    status="searching",
+                    pickup_address="Marathahalli, Bangalore East, Karnataka",
+                    pickup_lat=12.9591,
+                    pickup_lng=77.6974,
+                    dropoff_address="Bellandur, Bangalore, Karnataka",
+                    dropoff_lat=12.9300,
+                    dropoff_lng=77.6847,
+                    distance_km=5.4,
+                    duration_mins=11,
+                    estimated_fare=65.0,
+                    otp_code="4829",
+                    payment_status="pending",
+                )
+            )
+        await db.commit()
 
     token = create_access_token(subject=user.id, role=user.role)
     return TokenResponse(access_token=token, token_type="bearer", user=user)

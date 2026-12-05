@@ -52,6 +52,7 @@ export type CityRideType = 'bike' | 'auto' | 'cab_economy' | 'cab_premium';
 export interface LocationPoint {
   address: string;
   city?: string;
+  postal_code?: string | null;
   lat?: number;
   lng?: number;
 }
@@ -63,6 +64,7 @@ export interface CarpoolLocationPoint extends LocationPoint {
 export interface GeocodedLocation {
   address: string;
   city?: string | null;
+  postal_code?: string | null;
   lat: number;
   lng: number;
 }
@@ -72,6 +74,8 @@ export type RideStatus =
   | 'accepted'
   | 'driver_assigned'
   | 'arriving'
+  | 'driver_arriving'
+  | 'driver_arrived'
   | 'in_progress'
   | 'completed'
   | 'cancelled';
@@ -95,6 +99,46 @@ export interface RideResponse {
   estimated_fare: number;
   final_fare?: number | null;
   payment_status: string;
+  created_at: string;
+  counterpart?: RideCounterpart | null;
+}
+
+export interface RideCounterpart {
+  id: string;
+  name: string;
+  phone: string | null;
+  rating: number;
+  total_trips: number;
+  avatar_url?: string | null;
+  vehicle_model?: string | null;
+  vehicle_plate?: string | null;
+}
+
+export interface RideOffer {
+  id: string;
+  ride_code: string;
+  vehicle_type: CityRideType;
+  pickup_address: string;
+  pickup_lat: number;
+  pickup_lng: number;
+  pickup_distance_km?: number | null;
+  dropoff_address: string;
+  distance_km: number;
+  duration_mins: number;
+  estimated_fare: number;
+  created_at: string;
+}
+
+export interface DriverRideBoard {
+  offers: RideOffer[];
+  active_ride: RideResponse | null;
+  driver_location?: { lat: number; lng: number } | null;
+}
+
+export interface RideChatMessage {
+  id: string;
+  sender_id: string;
+  message_text: string;
   created_at: string;
 }
 
@@ -131,6 +175,45 @@ export interface CarpoolRide {
   pricePerSeat: number;
   amenities: CarpoolAmenity[];
   instantBooking: boolean;
+}
+
+export interface DriverCarpoolBooking {
+  id: string;
+  passengerId: string;
+  passengerName: string;
+  passengerPhone?: string | null;
+  passengerAvatar?: string | null;
+  passengerRating?: number | null;
+  passengerTotalRides?: number | null;
+  seatsBooked: number;
+  totalPrice: number;
+  bookingStatus: string;
+}
+
+export interface DriverCarpool extends CarpoolRide {
+  status: string;
+  bookings: DriverCarpoolBooking[];
+}
+
+export interface PassengerCarpoolBooking {
+  id: string;
+  carpoolRideId: string;
+  passengerId: string;
+  seatsBooked: number;
+  totalPrice: number;
+  bookingStatus: string;
+  createdAt: string;
+  driverPhone?: string | null;
+  ride: CarpoolRide & { status: string };
+}
+
+export interface CarpoolNotification {
+  id: string;
+  title: string;
+  message: string;
+  type: string;
+  is_read: boolean;
+  created_at: string;
 }
 
 export interface Booking {
@@ -174,6 +257,8 @@ export interface WeeklyEarningPoint {
 export interface DriverEarningsSummary {
   available_balance: number;
   week_total: number;
+  earnings_today?: number;
+  completed_today?: number;
   total_trips: number;
   rating: number;
   is_online: boolean;

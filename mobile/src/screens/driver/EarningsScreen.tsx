@@ -74,7 +74,7 @@ export const EarningsScreen: React.FC = () => {
       <HeaderBar
         variant="dark"
         roleLabel="Earnings"
-        onLogoPress={() => navigation.navigate('Landing')}
+        onLogoPress={() => navigation.navigate('DriverTabs', { screen: 'DriverDashboard' })}
         onLogout={() => {
           logout();
           navigation.reset({ index: 0, routes: [{ name: 'Login' }] });

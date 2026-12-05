@@ -12,3 +12,4 @@ class GeocodeResponse(BaseModel):
     lat: float
     lng: float
     city: Optional[str] = None
+    postal_code: Optional[str] = None

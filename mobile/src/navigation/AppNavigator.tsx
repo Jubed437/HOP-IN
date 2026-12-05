@@ -4,11 +4,12 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator, BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
+  Car,
   Clock,
   DollarSign,
+  Home,
   PlusCircle,
   Shield,
-  TrendingUp,
   User,
   Users,
   Zap,
@@ -25,6 +26,7 @@ import { BookRideScreen } from '../screens/passenger/BookRideScreen';
 import { CarpoolSearchScreen } from '../screens/passenger/CarpoolSearchScreen';
 import { RideHistoryScreen } from '../screens/passenger/RideHistoryScreen';
 import { DriverDashboardScreen } from '../screens/driver/DriverDashboardScreen';
+import { DriverIntercityScreen } from '../screens/driver/DriverIntercityScreen';
 import { OfferRideScreen } from '../screens/driver/OfferRideScreen';
 import { EarningsScreen } from '../screens/driver/EarningsScreen';
 import { AdminDashboardScreen } from '../screens/admin/AdminDashboardScreen';
@@ -146,8 +148,16 @@ const DriverTabs: React.FC = () => {
         name="DriverDashboard"
         component={DriverDashboardScreen}
         options={{
-          title: t.tabCockpit,
-          tabBarIcon: ({ color, size }) => <TrendingUp size={size} color={color} />,
+          title: t.footerCityRides,
+          tabBarIcon: ({ color, size }) => <Home size={size} color={color} />,
+        }}
+      />
+      <DriverTab.Screen
+        name="DriverIntercity"
+        component={DriverIntercityScreen}
+        options={{
+          title: t.footerIntercityPool,
+          tabBarIcon: ({ color, size }) => <Car size={size} color={color} />,
         }}
       />
       <DriverTab.Screen
