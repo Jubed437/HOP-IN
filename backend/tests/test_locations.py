@@ -13,17 +13,54 @@ def _auth_headers() -> dict[str, str]:
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
 
-def test_geocode_requires_server_api_key(monkeypatch):
+def test_geocode_uses_osm_when_google_key_missing(monkeypatch):
     monkeypatch.setattr(locations.settings, "GOOGLE_MAPS_API_KEY", SecretStr(""))
+
+    class FakePhotonResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "features": [
+                    {
+                        "geometry": {"coordinates": [80.648, 16.5062]},
+                        "properties": {
+                            "name": "Benz Circle",
+                            "city": "Vijayawada",
+                            "state": "Andhra Pradesh",
+                        },
+                    }
+                ]
+            }
+
+    class FakeClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc_value, traceback):
+            return None
+
+        async def get(self, url, params, headers=None):
+            assert url == locations.PHOTON_SEARCH_URL
+            assert params["q"] == "Benz Circle, Vijayawada"
+            return FakePhotonResponse()
+
+    monkeypatch.setattr(locations.httpx, "AsyncClient", lambda timeout: FakeClient())
 
     response = client.post(
         "/api/v1/locations/geocode",
-        json={"address": "Central Station"},
+        json={"address": "Benz Circle, Vijayawada"},
         headers=_auth_headers(),
     )
 
-    assert response.status_code == 503
-    assert response.json()["detail"] == "Google Maps geocoding is not configured on the server."
+    assert response.status_code == 200
+    assert response.json() == {
+        "address": "Benz Circle, Vijayawada, Andhra Pradesh",
+        "lat": 16.5062,
+        "lng": 80.648,
+        "city": "Vijayawada",
+    }
 
 
 def test_geocode_returns_provider_location_without_exposing_key(monkeypatch):

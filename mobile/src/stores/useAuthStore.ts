@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { AuthSessionResponse, User, UserRole } from '../types';
-import { demoLogin, setAuthToken } from '../services/api';
+import { demoLogin, registerTokenProvider, setAuthToken } from '../services/api';
 import { useCarpoolStore } from './useCarpoolStore';
 import { useRideStore } from './useRideStore';
 
@@ -52,3 +52,5 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({ user: null, token: null, role: 'passenger', isAuthenticated: false });
   },
 }));
+
+registerTokenProvider(() => useAuthStore.getState().token);

@@ -1,5 +1,6 @@
 import pytest
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 from app.main import app
 
 client = TestClient(app)
@@ -85,7 +86,15 @@ def test_ride_request_invalid_vehicle_type():
 
 
 def test_on_demand_ride_lifecycle():
-    headers = auth("passenger")
+    passenger_headers = auth("passenger")
+    driver_headers = auth("driver")
+    duty_res = client.patch(
+        "/api/v1/drivers/duty",
+        json={"is_online": True},
+        headers=driver_headers,
+    )
+    assert duty_res.status_code == 200
+
     res = client.post("/api/v1/rides/request", json={
         "pickup_address": "Indiranagar 100ft Road",
         "pickup_lat": 12.9784,
@@ -94,13 +103,155 @@ def test_on_demand_ride_lifecycle():
         "dropoff_lat": 12.9352,
         "dropoff_lng": 77.6245,
         "vehicle_type": "bike",
-    }, headers=headers)
+    }, headers=passenger_headers)
     assert res.status_code == 200
     ride = res.json()
     assert "ride_code" in ride
     assert "otp_code" not in ride  # OTP must not be leaked to passenger
     assert ride["vehicle_type"] == "bike"
-    assert ride["status"] in {"searching", "accepted"}
+    assert ride["status"] == "searching"
+    assert ride["driver_id"] is None
+
+    board = client.get("/api/v1/rides/driver/board", headers=driver_headers)
+    assert board.status_code == 200
+    assert ride["id"] in [offer["id"] for offer in board.json()["offers"]]
+
+    declined = client.post(
+        f"/api/v1/rides/{ride['id']}/decline",
+        headers=driver_headers,
+    )
+    assert declined.status_code == 200
+    board = client.get("/api/v1/rides/driver/board", headers=driver_headers)
+    assert board.status_code == 200
+    assert ride["id"] not in [offer["id"] for offer in board.json()["offers"]]
+
+    retry = client.post("/api/v1/rides/request", json={
+        "pickup_address": "Indiranagar 100ft Road",
+        "pickup_lat": 12.9784,
+        "pickup_lng": 77.6408,
+        "dropoff_address": "Koramangala 4th Block",
+        "dropoff_lat": 12.9352,
+        "dropoff_lng": 77.6245,
+        "vehicle_type": "bike",
+    }, headers=passenger_headers)
+    assert retry.status_code == 200
+    ride = retry.json()
+    assert ride["status"] == "searching"
+
+    board = client.get("/api/v1/rides/driver/board", headers=driver_headers)
+    assert board.status_code == 200
+    assert ride["id"] in [offer["id"] for offer in board.json()["offers"]]
+
+    unauthorized_accept = client.post(
+        f"/api/v1/rides/{ride['id']}/accept",
+        headers=passenger_headers,
+    )
+    assert unauthorized_accept.status_code == 403
+
+    passenger_token = passenger_headers["Authorization"].split(" ", 1)[1]
+    with client.websocket_connect(
+        f"/ws/rides/{ride['id']}",
+        subprotocols=["gohop-auth", passenger_token],
+    ) as passenger_socket:
+        assert passenger_socket.receive_json() == {"type": "ride_state", "status": "searching"}
+        accepted = client.post(
+            f"/api/v1/rides/{ride['id']}/accept",
+            headers=driver_headers,
+        )
+        assert accepted.status_code == 200
+        assert accepted.json()["status"] == "accepted"
+        assert accepted.json()["counterpart"]["name"] == "Aarav Sharma"
+        assert passenger_socket.receive_json() == {"type": "ride_accepted"}
+
+    confirmed = client.get(f"/api/v1/rides/{ride['id']}", headers=passenger_headers)
+    assert confirmed.status_code == 200
+    assert confirmed.json()["counterpart"]["name"] == "Vikram Singh"
+    assert confirmed.json()["counterpart"]["phone"] == "+919811122334"
+
+    board = client.get("/api/v1/rides/driver/board", headers=driver_headers)
+    assert board.status_code == 200
+    assert board.json()["active_ride"]["id"] == ride["id"]
+    assert board.json()["active_ride"]["counterpart"]["name"] == "Aarav Sharma"
+
+    driver_token = driver_headers["Authorization"].removeprefix("Bearer ")
+    with client.websocket_connect(
+        f"/ws/rides/{ride['id']}",
+        subprotocols=["gohop-auth", driver_token],
+    ) as ride_socket:
+        assert ride_socket.receive_json() == {"type": "ride_state", "status": "accepted"}
+        sent = client.post(
+            f"/api/v1/rides/{ride['id']}/messages",
+            json={"message_text": "I'm waiting at the main entrance."},
+            headers=passenger_headers,
+        )
+        assert sent.status_code == 200
+        message_event = ride_socket.receive_json()
+        assert message_event["type"] == "new_message"
+        assert message_event["message"]["id"] == sent.json()["id"]
+        assert message_event["message"]["message_text"] == "I'm waiting at the main entrance."
+
+    messages = client.get(
+        f"/api/v1/rides/{ride['id']}/messages",
+        headers=driver_headers,
+    )
+    assert messages.status_code == 200
+    assert messages.json()[0]["message_text"] == "I'm waiting at the main entrance."
+
+    unauthorized_messages = client.get(
+        f"/api/v1/rides/{ride['id']}/messages",
+        headers=auth("admin"),
+    )
+    assert unauthorized_messages.status_code == 403
+
+
+def test_ride_websocket_requires_authentication():
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect("/ws/rides/unknown"):
+            pass
+
+
+def test_driver_radar_requires_driver_role():
+    passenger_token = get_demo_token("passenger")
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect(
+            "/ws/driver/radar",
+            subprotocols=["gohop-auth", passenger_token],
+        ):
+            pass
+
+
+def test_online_driver_radar_receives_new_ride_requests():
+    driver_headers = auth("driver")
+    duty = client.patch(
+        "/api/v1/drivers/duty",
+        json={"is_online": True},
+        headers=driver_headers,
+    )
+    assert duty.status_code == 200
+    driver_token = driver_headers["Authorization"].split(" ", 1)[1]
+
+    with client.websocket_connect(
+        "/ws/driver/radar",
+        subprotocols=["gohop-auth", driver_token],
+    ) as radar_socket:
+        assert radar_socket.receive_json() == {"type": "ready"}
+        request = client.post(
+            "/api/v1/rides/request",
+            json={
+                "pickup_address": "Pickup",
+                "pickup_lat": 12.97,
+                "pickup_lng": 77.64,
+                "dropoff_address": "Destination",
+                "dropoff_lat": 12.93,
+                "dropoff_lng": 77.62,
+                "vehicle_type": "bike",
+            },
+            headers=auth("passenger"),
+        )
+        assert request.status_code == 200
+        event = radar_socket.receive_json()
+        assert event["type"] == "new_ride_request"
+        assert event["offer"]["id"] == request.json()["id"]
 
 
 def test_cancel_ride_requires_auth():

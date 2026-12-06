@@ -1,6 +1,9 @@
 import math
-from typing import List, Dict, Any
+from typing import List, Optional
+import httpx
 from app.schemas.ride import VehicleTierEstimate
+
+OSRM_ROUTE_URL = "https://router.project-osrm.org/route/v1/driving"
 
 def calculate_haversine_distance(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     """Calculates spherical distance between two coordinates in kilometers."""
@@ -64,10 +67,39 @@ CITY_RIDE_CONFIGS = [
     },
 ]
 
-def calculate_tier_estimates(lat1: float, lon1: float, lat2: float, lon2: float) -> List[VehicleTierEstimate]:
-    straight_dist = calculate_haversine_distance(lat1, lon1, lat2, lon2)
-    # City driving road factor roughly 1.35x of straight line
-    road_distance_km = max(round(straight_dist * 1.35, 1), 1.5)
+async def get_osrm_road_distance(
+    lat1: float, lon1: float, lat2: float, lon2: float
+) -> Optional[float]:
+    """Queries free OSRM driving route distance in km; returns None on fallback."""
+    url = f"{OSRM_ROUTE_URL}/{lon1},{lat1};{lon2},{lat2}"
+    try:
+        async with httpx.AsyncClient(timeout=3.5) as client:
+            response = await client.get(url, params={"overview": "false"})
+            response.raise_for_status()
+            data = response.json()
+        routes = data.get("routes") if isinstance(data, dict) else None
+        if isinstance(routes, list) and routes and isinstance(routes[0], dict):
+            meters = routes[0].get("distance")
+            if isinstance(meters, (int, float)) and math.isfinite(meters) and meters > 0:
+                return max(round(meters / 1000.0, 1), 1.5)
+    except (httpx.HTTPError, ValueError):
+        return None
+    return None
+
+
+def calculate_tier_estimates(
+    lat1: float,
+    lon1: float,
+    lat2: float,
+    lon2: float,
+    road_distance_override_km: Optional[float] = None,
+) -> List[VehicleTierEstimate]:
+    if road_distance_override_km is not None:
+        road_distance_km = max(round(road_distance_override_km, 1), 1.5)
+    else:
+        straight_dist = calculate_haversine_distance(lat1, lon1, lat2, lon2)
+        # City driving road factor roughly 1.35x of straight line
+        road_distance_km = max(round(straight_dist * 1.35, 1), 1.5)
 
     estimates = []
     for cfg in CITY_RIDE_CONFIGS:

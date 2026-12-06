@@ -55,15 +55,25 @@ async def get_driver_earnings(db: AsyncSession = Depends(get_db), current_user: 
 
     total_trips = len(completed_rides)
     now = datetime.now(timezone.utc)
+    today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
     week_start = now.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=now.weekday())
     weekly_rides = []
+    todays_rides = []
     for ride in completed_rides:
         created_at = ride.created_at
         if created_at.tzinfo is None:
             created_at = created_at.replace(tzinfo=timezone.utc)
         if created_at >= week_start:
             weekly_rides.append(ride)
+        completed_at = ride.completed_at or created_at
+        if completed_at.tzinfo is None:
+            completed_at = completed_at.replace(tzinfo=timezone.utc)
+        if completed_at >= today_start:
+            todays_rides.append(ride)
     week_total = sum(float(ride.final_fare or ride.estimated_fare) for ride in weekly_rides)
+    earnings_today = sum(
+        float(ride.final_fare or ride.estimated_fare) for ride in todays_rides
+    )
 
     # Build chart data from this week's completed rides
     from collections import defaultdict
@@ -78,6 +88,8 @@ async def get_driver_earnings(db: AsyncSession = Depends(get_db), current_user: 
     return {
         "available_balance": available_balance,
         "week_total": week_total,
+        "earnings_today": earnings_today,
+        "completed_today": len(todays_rides),
         "total_trips": total_trips,
         "rating": float(driver.rating),
         "is_online": driver.is_online,

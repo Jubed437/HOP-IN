@@ -1,33 +1,52 @@
 import axios from 'axios';
 import { Platform } from 'react-native';
+import Constants from 'expo-constants';
 import {
   AdminOverviewData,
   AuthSessionResponse,
   OtpSendResponse,
   CarpoolAmenity,
+  CarpoolNotification,
+  DriverCarpool,
+  DriverCarpoolBooking,
   CarpoolRide,
   DriverEarningsSummary,
+  DriverRideBoard,
   FareEstimate,
   GeocodedLocation,
   HistoryTrip,
   PayoutResponse,
+  PassengerCarpoolBooking,
   RegisterUserRequest,
   RideResponse,
+  RideChatMessage,
   UserRole,
   WalletBalance,
 } from '../types';
 
-// Android emulator maps 10.0.2.2 to host machine localhost; iOS simulator uses localhost.
-// Override via EXPO_PUBLIC_API_BASE_URL when running on a physical device over LAN.
+const getExpoDevelopmentHost = (): string | null => {
+  const hostUri = Constants.expoConfig?.hostUri;
+  if (!hostUri) return null;
+  try {
+    return new URL(`http://${hostUri}`).hostname;
+  } catch {
+    return null;
+  }
+};
+
 const getDefaultBaseUrl = (): string => {
   const envUrl = process.env.EXPO_PUBLIC_API_BASE_URL;
   if (envUrl) return envUrl;
+  const expoHost = getExpoDevelopmentHost();
+  if (expoHost && expoHost !== 'localhost' && expoHost !== '127.0.0.1') {
+    return `http://${expoHost}:8000/api/v1`;
+  }
+  if (Platform.OS === 'web' && expoHost) {
+    return `http://${expoHost}:8000/api/v1`;
+  }
   if (Platform.OS === 'android') {
-    // Android emulator: 10.0.2.2 maps to host machine localhost
-    // Physical Android device: needs LAN IP — set EXPO_PUBLIC_API_BASE_URL in .env
     return 'http://10.0.2.2:8000/api/v1';
   }
-  // iOS simulator uses localhost directly
   return 'http://localhost:8000/api/v1';
 };
 
@@ -39,12 +58,40 @@ export const api = axios.create({
   },
 });
 
+let tokenProvider: (() => string | null) | null = null;
+
+export const registerTokenProvider = (getter: () => string | null) => {
+  tokenProvider = getter;
+};
+
+api.interceptors.request.use((config) => {
+  const token = tokenProvider?.();
+  if (token && !config.headers.Authorization) {
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
+
 export const setAuthToken = (token: string | null) => {
   if (token) {
     api.defaults.headers.common.Authorization = `Bearer ${token}`;
   } else {
     delete api.defaults.headers.common.Authorization;
   }
+};
+
+export const openAuthenticatedWebSocket = (path: string): WebSocket => {
+  const token = tokenProvider?.();
+  if (!token) {
+    throw new Error('Sign in to receive live ride updates.');
+  }
+  if (!api.defaults.baseURL) {
+    throw new Error('The GOHOP server URL is not configured.');
+  }
+
+  const url = new URL(path, api.defaults.baseURL);
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+  return new WebSocket(url.toString(), ['gohop-auth', token]);
 };
 
 interface ApiValidationIssue {
@@ -62,6 +109,9 @@ const getApiErrorMessage = (error: unknown): string => {
     if (typeof detail === 'string') return detail;
     if (Array.isArray(detail)) {
       return detail.map((issue) => issue.msg || 'Invalid request').join('. ');
+    }
+    if (!error.response && error.code === 'ERR_NETWORK') {
+      return `Cannot reach the GOHOP server at ${api.defaults.baseURL}. Connect your phone and computer to the same Wi-Fi and start the backend with --host 0.0.0.0.`;
     }
     return error.message || 'API request failed';
   }
@@ -224,6 +274,134 @@ export const fetchCarpoolRides = async (params?: {
   });
 };
 
+export const fetchDriverCarpools = async (): Promise<DriverCarpool[]> => {
+  const list = await safeCall(() => api.get<unknown[]>('/carpools/mine'));
+  if (!Array.isArray(list)) {
+    throw new Error('The server returned an invalid driver carpool list.');
+  }
+  return list.map((item) => {
+    if (!isRecord(item) || !Array.isArray(item.bookings)) {
+      throw new Error('The server returned an invalid driver carpool.');
+    }
+
+    const bookings: DriverCarpoolBooking[] = item.bookings.map((rawBooking) => {
+      if (!isRecord(rawBooking)) {
+        throw new Error('The server returned an invalid carpool booking.');
+      }
+      return {
+        id: requiredString(rawBooking, 'id'),
+        passengerId: requiredString(rawBooking, 'passenger_id'),
+        passengerName:
+          typeof rawBooking.passenger_name === 'string'
+            ? rawBooking.passenger_name
+            : 'Passenger',
+        passengerPhone:
+          typeof rawBooking.passenger_phone === 'string'
+            ? rawBooking.passenger_phone
+            : null,
+        passengerAvatar:
+          typeof rawBooking.passenger_avatar === 'string'
+            ? rawBooking.passenger_avatar
+            : null,
+        passengerRating:
+          typeof rawBooking.passenger_rating === 'number'
+            ? rawBooking.passenger_rating
+            : null,
+        passengerTotalRides:
+          typeof rawBooking.passenger_total_rides === 'number'
+            ? rawBooking.passenger_total_rides
+            : null,
+        seatsBooked: requiredNumber(rawBooking, 'seats_booked'),
+        totalPrice: requiredNumber(rawBooking, 'total_price'),
+        bookingStatus: requiredString(rawBooking, 'booking_status'),
+      };
+    });
+
+    return {
+      ...normalizeCarpool(item),
+      status: requiredString(item, 'status'),
+      bookings,
+    };
+  });
+};
+
+export const fetchPassengerCarpoolBookings = async (): Promise<PassengerCarpoolBooking[]> => {
+  const list = await safeCall(() => api.get<unknown[]>('/carpools/bookings/mine'));
+  if (!Array.isArray(list)) {
+    throw new Error('The server returned an invalid passenger carpool booking list.');
+  }
+  return list.map((item) => {
+    if (!isRecord(item) || !isRecord(item.ride)) {
+      throw new Error('The server returned an invalid passenger carpool booking.');
+    }
+    return {
+      id: requiredString(item, 'id'),
+      carpoolRideId: requiredString(item, 'carpool_ride_id'),
+      passengerId: requiredString(item, 'passenger_id'),
+      seatsBooked: requiredNumber(item, 'seats_booked'),
+      totalPrice: requiredNumber(item, 'total_price'),
+      bookingStatus: requiredString(item, 'booking_status'),
+      createdAt: requiredString(item, 'created_at'),
+      driverPhone: typeof item.driver_phone === 'string' ? item.driver_phone : null,
+      ride: {
+        ...normalizeCarpool(item.ride),
+        status: requiredString(item.ride, 'status'),
+      },
+    };
+  });
+};
+
+export const fetchCarpoolNotifications = async (): Promise<CarpoolNotification[]> => {
+  const list = await safeCall(() => api.get<unknown[]>('/carpools/notifications'));
+  if (!Array.isArray(list)) {
+    throw new Error('The server returned an invalid carpool notification list.');
+  }
+  return list.map((item) => {
+    if (
+      !isRecord(item) ||
+      typeof item.id !== 'string' ||
+      typeof item.title !== 'string' ||
+      typeof item.message !== 'string' ||
+      typeof item.type !== 'string' ||
+      typeof item.is_read !== 'boolean' ||
+      typeof item.created_at !== 'string'
+    ) {
+      throw new Error('The server returned an invalid carpool notification.');
+    }
+    return {
+      id: item.id,
+      title: item.title,
+      message: item.message,
+      type: item.type,
+      is_read: item.is_read,
+      created_at: item.created_at,
+    };
+  });
+};
+
+export const markCarpoolNotificationRead = async (notificationId: string): Promise<void> =>
+  safeCall(() =>
+    api.post(`/carpools/notifications/${encodeURIComponent(notificationId)}/read`)
+  );
+
+export const fetchCarpoolMessages = async (bookingId: string): Promise<RideChatMessage[]> =>
+  safeCall(() =>
+    api.get<RideChatMessage[]>(
+      `/carpools/bookings/${encodeURIComponent(bookingId)}/messages`
+    )
+  );
+
+export const sendCarpoolMessage = async (
+  bookingId: string,
+  messageText: string
+): Promise<RideChatMessage> =>
+  safeCall(() =>
+    api.post<RideChatMessage>(
+      `/carpools/bookings/${encodeURIComponent(bookingId)}/messages`,
+      { message_text: messageText }
+    )
+  );
+
 export const publishCarpoolRide = async (payload: {
   origin_city: string;
   origin_address: string;
@@ -252,6 +430,37 @@ export const geocodeAddress = async (address: string): Promise<GeocodedLocation>
     api.post<GeocodedLocation>('/locations/geocode', { address }, { timeout: 12000 })
   );
 
+export const searchLocationSuggestions = async (
+  query: string
+): Promise<GeocodedLocation[]> => {
+  const response = await safeCall(() =>
+    api.get<unknown[]>('/locations/autocomplete', {
+      params: { q: query, limit: 6 },
+      timeout: 10000,
+    })
+  );
+  if (!Array.isArray(response)) {
+    throw new Error('The server returned an invalid location suggestion list.');
+  }
+  return response.map((item) => {
+    if (
+      !isRecord(item) ||
+      typeof item.address !== 'string' ||
+      typeof item.lat !== 'number' ||
+      typeof item.lng !== 'number'
+    ) {
+      throw new Error('The server returned an invalid location suggestion.');
+    }
+    return {
+      address: item.address,
+      lat: item.lat,
+      lng: item.lng,
+      city: typeof item.city === 'string' ? item.city : null,
+      postal_code: typeof item.postal_code === 'string' ? item.postal_code : null,
+    };
+  });
+};
+
 export const requestRide = async (payload: {
   pickup_address: string;
   pickup_lat: number;
@@ -263,5 +472,66 @@ export const requestRide = async (payload: {
 }): Promise<RideResponse> =>
   safeCall(() => api.post<RideResponse>('/rides/request', payload));
 
-export const cancelRideApi = async (rideId: string) =>
-  safeCall(() => api.post(`/rides/${rideId}/cancel`));
+export const fetchRide = async (rideId: string): Promise<RideResponse> =>
+  safeCall(() => api.get<RideResponse>(`/rides/${encodeURIComponent(rideId)}`));
+
+export const fetchDriverRideBoard = async (): Promise<DriverRideBoard> =>
+  safeCall(() => api.get<DriverRideBoard>('/rides/driver/board'));
+
+export const acceptRide = async (rideId: string): Promise<RideResponse> =>
+  safeCall(() =>
+    api.post<RideResponse>(`/rides/${encodeURIComponent(rideId)}/accept`)
+  );
+
+export const declineRide = async (rideId: string): Promise<void> =>
+  safeCall(() => api.post<void>(`/rides/${encodeURIComponent(rideId)}/decline`));
+
+export const arriveAtPickup = async (rideId: string): Promise<void> =>
+  safeCall(() => api.post(`/rides/${encodeURIComponent(rideId)}/arrive`));
+
+export const fetchPassengerStartPin = async (rideId: string): Promise<string> =>
+  safeCall(() =>
+    api.get<{ pin: string }>(`/rides/${encodeURIComponent(rideId)}/start-pin`)
+  ).then((response) => response.pin);
+
+export const startRide = async (rideId: string, otp: string): Promise<void> =>
+  safeCall(() =>
+    api.post(`/rides/${encodeURIComponent(rideId)}/start`, { otp })
+  );
+
+export const completeDriverRide = async (
+  rideId: string
+): Promise<{ status: string; final_fare: number; payment_status: string }> =>
+  safeCall(() =>
+    api.post(`/rides/${encodeURIComponent(rideId)}/complete`)
+  );
+
+export const collectRidePayment = async (rideId: string): Promise<void> =>
+  safeCall(() =>
+    api.post(`/rides/${encodeURIComponent(rideId)}/collect-payment`)
+  );
+
+export const rateRidePassenger = async (rideId: string, rating: number): Promise<void> =>
+  safeCall(() =>
+    api.post(`/rides/${encodeURIComponent(rideId)}/review`, { rating })
+  );
+
+export const fetchRideMessages = async (rideId: string): Promise<RideChatMessage[]> =>
+  safeCall(() =>
+    api.get<RideChatMessage[]>(`/rides/${encodeURIComponent(rideId)}/messages`)
+  );
+
+export const sendRideMessage = async (
+  rideId: string,
+  messageText: string
+): Promise<RideChatMessage> =>
+  safeCall(() =>
+    api.post<RideChatMessage>(`/rides/${encodeURIComponent(rideId)}/messages`, {
+      message_text: messageText,
+    })
+  );
+
+export const cancelRideApi = async (rideId: string, reason: string) =>
+  safeCall(() =>
+    api.post(`/rides/${encodeURIComponent(rideId)}/cancel`, { reason })
+  );

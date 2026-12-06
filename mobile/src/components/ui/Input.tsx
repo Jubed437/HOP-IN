@@ -1,10 +1,12 @@
 import React from 'react';
 import {
+  Platform,
   StyleProp,
   StyleSheet,
   Text,
   TextInput,
   TextInputProps,
+  TextStyle,
   View,
   ViewStyle,
 } from 'react-native';
@@ -52,10 +54,21 @@ export const Input: React.FC<InputProps> = ({
         {icon && <View style={styles.iconLeft}>{icon}</View>}
         <TextInput
           placeholderTextColor={isDark ? COLORS.slate[500] : COLORS.slate[400]}
+          cursorColor={isDark ? COLORS.white : COLORS.slate[900]}
+          selectionColor={COLORS.brand.yellow}
           editable={editable}
           style={[
             styles.input,
-            { color: isDark ? COLORS.white : COLORS.slate[900] },
+            {
+              color: isDark ? COLORS.white : COLORS.slate[900],
+              ...(Platform.OS === 'web'
+                ? ({
+                    outlineStyle: 'none',
+                    outlineWidth: 0,
+                    caretColor: isDark ? COLORS.white : COLORS.slate[900],
+                  } as unknown as TextStyle)
+                : {}),
+            },
             style,
           ]}
           {...props}
