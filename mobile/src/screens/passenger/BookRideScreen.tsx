@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   ActivityIndicator,
+  Keyboard,
   Platform,
   ScrollView,
   StyleSheet,
@@ -16,12 +17,14 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Svg, { Circle, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
 import {
   ArrowLeft,
+  ArrowLeftRight,
   CheckCircle2,
   MapPin,
   Navigation,
 } from 'lucide-react-native';
 import { RootStackParamList } from '../../navigation/types';
 import { Button } from '../../components/ui/Button';
+import { RideCancellationModal } from '../../components/common/RideCancellationModal';
 import { RideInteractionModal } from '../../components/common/RideInteractionModal';
 import {
   estimateFare,
@@ -29,12 +32,14 @@ import {
   fetchPassengerStartPin,
   geocodeAddress,
   openAuthenticatedWebSocket,
+  searchLocationSuggestions,
   setAuthToken,
 } from '../../services/api';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useRideStore } from '../../stores/useRideStore';
-import { FareEstimate } from '../../types';
+import { FareEstimate, GeocodedLocation } from '../../types';
 import { formatCurrency } from '../../utils/formatters';
+import { swapRoute } from '../../utils/routeSwap';
 import { playRideNotificationSound } from '../../utils/rideNotificationSound';
 import { COLORS, RADIUS, SHADOWS } from '../../theme/tokens';
 
@@ -104,7 +109,6 @@ export const BookRideScreen: React.FC = () => {
     setDropoff,
     setSelectedRideType,
     requestRide,
-    cancelRide,
     setRide,
   } = useRideStore();
 
@@ -117,12 +121,68 @@ export const BookRideScreen: React.FC = () => {
   const [rideRefreshError, setRideRefreshError] = React.useState<string | null>(null);
   const [dismissedRideId, setDismissedRideId] = React.useState<string | null>(null);
   const [startPin, setStartPin] = React.useState<string | null>(null);
+  const [cancellationVisible, setCancellationVisible] = React.useState(false);
+  const [activeLocationField, setActiveLocationField] =
+    React.useState<'pickup' | 'dropoff' | null>(null);
+  const [locationSuggestions, setLocationSuggestions] = React.useState<GeocodedLocation[]>([]);
+  const [suggestionsLoading, setSuggestionsLoading] = React.useState(false);
+  const [suggestionsError, setSuggestionsError] = React.useState<string | null>(null);
+  const suggestionRequestId = React.useRef(0);
   const playedConfirmationRideId = React.useRef<string | null>(null);
 
   React.useEffect(() => {
     setPickupText(pickup?.address || '');
     setDropoffText(dropoff?.address || '');
   }, [pickup?.address, dropoff?.address]);
+
+  const locationQuery =
+    activeLocationField === 'pickup'
+      ? pickupText
+      : activeLocationField === 'dropoff'
+        ? dropoffText
+        : '';
+
+  React.useEffect(() => {
+    const query = locationQuery.trim();
+    if (!activeLocationField || query.length < 2) {
+      setLocationSuggestions([]);
+      setSuggestionsLoading(false);
+      setSuggestionsError(null);
+      return undefined;
+    }
+
+    const requestId = ++suggestionRequestId.current;
+    setSuggestionsLoading(true);
+    setSuggestionsError(null);
+    const timer = setTimeout(() => {
+      void searchLocationSuggestions(query)
+        .then((suggestions) => {
+          if (suggestionRequestId.current === requestId) {
+            setLocationSuggestions(suggestions);
+          }
+        })
+        .catch((error: unknown) => {
+          if (suggestionRequestId.current === requestId) {
+            setLocationSuggestions([]);
+            setSuggestionsError(
+              error instanceof Error ? error.message : 'Unable to load address suggestions.'
+            );
+          }
+        })
+        .finally(() => {
+          if (suggestionRequestId.current === requestId) {
+            setSuggestionsLoading(false);
+          }
+        });
+    }, 350);
+
+    return () => {
+      clearTimeout(timer);
+      if (suggestionRequestId.current === requestId) {
+        suggestionRequestId.current += 1;
+      }
+    };
+  }, [activeLocationField, locationQuery]);
 
   const hasCoordinates =
     !!pickup &&
@@ -241,7 +301,8 @@ export const BookRideScreen: React.FC = () => {
         ) {
           void loadAcceptedRide();
         } else if (message.type === 'ride_cancelled') {
-          void loadAcceptedRide();
+          setRide(null);
+          setFareError('This ride was cancelled. You can request another ride.');
         }
       };
       socket.onclose = () => {
@@ -299,8 +360,99 @@ export const BookRideScreen: React.FC = () => {
   const routePreview = getRoutePreview(pickup, dropoff);
   const confirmationVisible =
     ride?.status === 'accepted' && dismissedRideId !== ride.id;
+  const canCancelRide =
+    !!ride && ['searching', 'accepted', 'driver_arriving', 'driver_arrived'].includes(ride.status);
+
+  const requestCancellation = () => {
+    if (!ride) return;
+    setDismissedRideId(ride.id);
+    setCancellationVisible(true);
+  };
+
+  const selectLocationSuggestion = (
+    field: 'pickup' | 'dropoff',
+    suggestion: GeocodedLocation
+  ) => {
+    const location = {
+      address: suggestion.address,
+      city: suggestion.city ?? undefined,
+      postal_code: suggestion.postal_code,
+      lat: suggestion.lat,
+      lng: suggestion.lng,
+    };
+    if (field === 'pickup') {
+      setPickup(location);
+      setPickupText(suggestion.address);
+    } else {
+      setDropoff(location);
+      setDropoffText(suggestion.address);
+    }
+    setActiveLocationField(null);
+    setLocationSuggestions([]);
+    setSuggestionsError(null);
+    setFareError(null);
+    Keyboard.dismiss();
+  };
+
+  const swapLocations = () => {
+    const [nextPickup, nextDropoff] = swapRoute(pickup, dropoff);
+    const [nextPickupText, nextDropoffText] = swapRoute(pickupText, dropoffText);
+    setPickup(nextPickup);
+    setDropoff(nextDropoff);
+    setPickupText(nextPickupText);
+    setDropoffText(nextDropoffText);
+    setActiveLocationField(null);
+    setLocationSuggestions([]);
+    setSuggestionsError(null);
+    setFareOptions([]);
+    setFareError(null);
+    Keyboard.dismiss();
+  };
+
+  const renderLocationSuggestions = (field: 'pickup' | 'dropoff') => {
+    if (activeLocationField !== field || locationQuery.trim().length < 2) return null;
+    return (
+      <View style={styles.suggestionsPanel}>
+        {suggestionsLoading ? (
+          <View style={styles.suggestionState}>
+            <ActivityIndicator size="small" color={COLORS.brand.navy} />
+            <Text style={styles.suggestionStateText}>Finding nearby places...</Text>
+          </View>
+        ) : suggestionsError ? (
+          <Text style={styles.suggestionStateText}>{suggestionsError}</Text>
+        ) : locationSuggestions.length ? (
+          locationSuggestions.map((suggestion, index) => (
+            <TouchableOpacity
+              key={`${suggestion.lat}-${suggestion.lng}-${index}`}
+              accessibilityRole="button"
+              onPress={() => selectLocationSuggestion(field, suggestion)}
+              style={styles.suggestionRow}
+            >
+              <MapPin size={16} color={COLORS.brand.navy} />
+              <View style={styles.suggestionCopy}>
+                <Text numberOfLines={1} style={styles.suggestionAddress}>
+                  {suggestion.address}
+                </Text>
+                <Text numberOfLines={1} style={styles.suggestionMeta}>
+                  {[
+                    suggestion.city,
+                    suggestion.postal_code ? `PIN ${suggestion.postal_code}` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ') || 'Address'}
+                </Text>
+              </View>
+            </TouchableOpacity>
+          ))
+        ) : (
+          <Text style={styles.suggestionStateText}>No matching locations found.</Text>
+        )}
+      </View>
+    );
+  };
 
   const handleConfirm = async () => {
+    setFareError(null);
     if (!isAuthenticated || !token) {
       navigation.navigate('Login');
       return;
@@ -321,12 +473,14 @@ export const BookRideScreen: React.FC = () => {
         setPickup({
           address: resolvedPickup.address,
           city: resolvedPickup.city ?? undefined,
+          postal_code: resolvedPickup.postal_code,
           lat: resolvedPickup.lat,
           lng: resolvedPickup.lng,
         });
         setDropoff({
           address: resolvedDropoff.address,
           city: resolvedDropoff.city ?? undefined,
+          postal_code: resolvedDropoff.postal_code,
           lat: resolvedDropoff.lat,
           lng: resolvedDropoff.lng,
         });
@@ -511,9 +665,15 @@ export const BookRideScreen: React.FC = () => {
                   >
                     Driver profile & chat
                   </Button>
-                ) : status === 'searching' ? (
-                  <Button variant="outline" size="sm" onPress={cancelRide}>
-                    Cancel request
+                ) : null}
+                {canCancelRide ? (
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    fullWidth
+                    onPress={requestCancellation}
+                  >
+                    Cancel ride
                   </Button>
                 ) : null}
               </View>
@@ -527,11 +687,21 @@ export const BookRideScreen: React.FC = () => {
                       editable={!geocoding}
                       onChangeText={(value) => {
                         setPickupText(value);
+                        setActiveLocationField('pickup');
+                        setLocationSuggestions([]);
+                        setSuggestionsError(null);
                         setFareError(null);
                         if (pickup) {
-                          setPickup({ ...pickup, address: value, lat: undefined, lng: undefined });
+                          setPickup({
+                            ...pickup,
+                            address: value,
+                            postal_code: null,
+                            lat: undefined,
+                            lng: undefined,
+                          });
                         }
                       }}
+                      onFocus={() => setActiveLocationField('pickup')}
                       placeholder="Pickup location"
                       placeholderTextColor={COLORS.slate[400]}
                       cursorColor={COLORS.brand.navy}
@@ -539,6 +709,18 @@ export const BookRideScreen: React.FC = () => {
                       style={styles.pillInput}
                     />
                   </View>
+                  {renderLocationSuggestions('pickup')}
+
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel="Swap pickup and destination"
+                    disabled={geocoding}
+                    onPress={swapLocations}
+                    style={styles.swapLocationsButton}
+                  >
+                    <ArrowLeftRight size={17} color={COLORS.brand.yellow} />
+                    <Text style={styles.swapLocationsText}>Reverse route</Text>
+                  </TouchableOpacity>
 
                   <View style={styles.inputPill}>
                     <Navigation size={16} color={COLORS.brand.yellow} />
@@ -547,11 +729,21 @@ export const BookRideScreen: React.FC = () => {
                       editable={!geocoding}
                       onChangeText={(value) => {
                         setDropoffText(value);
+                        setActiveLocationField('dropoff');
+                        setLocationSuggestions([]);
+                        setSuggestionsError(null);
                         setFareError(null);
                         if (dropoff) {
-                          setDropoff({ ...dropoff, address: value, lat: undefined, lng: undefined });
+                          setDropoff({
+                            ...dropoff,
+                            address: value,
+                            postal_code: null,
+                            lat: undefined,
+                            lng: undefined,
+                          });
                         }
                       }}
+                      onFocus={() => setActiveLocationField('dropoff')}
                       placeholder="Destination"
                       placeholderTextColor={COLORS.slate[400]}
                       cursorColor={COLORS.brand.navy}
@@ -559,6 +751,7 @@ export const BookRideScreen: React.FC = () => {
                       style={styles.pillInput}
                     />
                   </View>
+                  {renderLocationSuggestions('dropoff')}
                 </View>
 
                 {!hasCoordinates ? (
@@ -642,6 +835,20 @@ export const BookRideScreen: React.FC = () => {
           pickupAddress={ride.pickup_address}
           dropoffAddress={ride.dropoff_address}
           onClose={() => setDismissedRideId(ride.id)}
+          onRequestCancel={requestCancellation}
+        />
+      ) : null}
+      {ride && canCancelRide ? (
+        <RideCancellationModal
+          visible={cancellationVisible}
+          rideId={ride.id}
+          onClose={() => setCancellationVisible(false)}
+          onCancelled={() => {
+            setCancellationVisible(false);
+            setDismissedRideId(null);
+            setRide(null);
+            setFareError('Ride cancelled. You can request another ride.');
+          }}
         />
       ) : null}
     </SafeAreaView>
@@ -748,6 +955,41 @@ const styles = StyleSheet.create({
     borderColor: '#334155',
   },
   inputsWrap: { gap: 8 },
+  suggestionsPanel: {
+    backgroundColor: COLORS.white,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.slate[200],
+    overflow: 'hidden',
+    marginTop: -4,
+  },
+  suggestionRow: {
+    minHeight: 54,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.slate[100],
+  },
+  suggestionCopy: { flex: 1, gap: 3 },
+  suggestionAddress: { color: COLORS.slate[900], fontSize: 13, fontWeight: '700' },
+  suggestionMeta: { color: COLORS.slate[500], fontSize: 11 },
+  suggestionState: {
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+  },
+  suggestionStateText: {
+    color: COLORS.slate[500],
+    fontSize: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
   inputPill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -757,6 +999,18 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     gap: 8,
   },
+  swapLocationsButton: {
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    minHeight: 34,
+    paddingHorizontal: 12,
+    borderRadius: RADIUS.full,
+    backgroundColor: '#334155',
+  },
+  swapLocationsText: { color: COLORS.white, fontSize: 11, fontWeight: '700' },
   pillInput: {
     flex: 1,
     fontSize: 13,

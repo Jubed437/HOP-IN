@@ -107,6 +107,72 @@ async def websocket_ride_tracking(websocket: WebSocket, ride_id: str):
     except (WebSocketDisconnect, RuntimeError):
         manager.disconnect_ride(ride_id, websocket)
 
+@app.websocket("/ws/carpools/driver")
+async def websocket_carpool_driver_notifications(websocket: WebSocket):
+    identity = await _authenticate_websocket(websocket)
+    if not identity:
+        return
+    if identity["role"] != "driver":
+        await websocket.close(code=1008, reason="Driver account required")
+        return
+
+    async with AsyncSessionLocal() as db:
+        result = await db.execute(
+            select(Driver).where(Driver.user_id == identity["user_id"])
+        )
+        driver = result.scalar_one_or_none()
+        if not driver:
+            await websocket.close(code=1008, reason="Driver account required")
+            return
+        driver_id = driver.id
+
+    await manager.connect_carpool_driver(driver_id, websocket)
+    try:
+        await websocket.send_json({"type": "ready"})
+        while True:
+            await websocket.receive_text()
+    except (WebSocketDisconnect, RuntimeError):
+        manager.disconnect_carpool_driver(driver_id, websocket)
+
+@app.websocket("/ws/carpools/bookings/{booking_id}")
+async def websocket_carpool_booking_chat(websocket: WebSocket, booking_id: str):
+    identity = await _authenticate_websocket(websocket)
+    if not identity:
+        return
+
+    async with AsyncSessionLocal() as db:
+        booking = await db.get(CarpoolBooking, booking_id)
+        if not booking:
+            await websocket.close(code=1008, reason="Carpool booking not found")
+            return
+        ride = await db.get(CarpoolRide, booking.carpool_ride_id)
+        if not ride:
+            await websocket.close(code=1008, reason="Carpool ride not found")
+            return
+        authorized = (
+            identity["role"] == "passenger"
+            and booking.passenger_id == identity["user_id"]
+        )
+        if identity["role"] == "driver":
+            result = await db.execute(
+                select(Driver).where(
+                    Driver.id == ride.driver_id,
+                    Driver.user_id == identity["user_id"],
+                )
+            )
+            authorized = result.scalar_one_or_none() is not None
+        if not authorized:
+            await websocket.close(code=1008, reason="Not authorized for this carpool booking")
+            return
+
+    await manager.connect_carpool_booking(booking_id, websocket)
+    try:
+        await websocket.send_json({"type": "ready"})
+        while True:
+            await websocket.receive_text()
+    except (WebSocketDisconnect, RuntimeError):
+        manager.disconnect_carpool_booking(booking_id, websocket)
+
 @app.websocket("/ws/driver/radar")
 async def websocket_driver_radar(websocket: WebSocket):
     """Authenticated real-time ride request channel for online drivers."""

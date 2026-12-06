@@ -148,3 +148,15 @@ class RideRatingRequest(BaseModel):
         if value < 1 or value > 5:
             raise ValueError("rating must be between 1 and 5")
         return value
+
+
+class RideCancellationRequest(BaseModel):
+    reason: str
+
+    @field_validator("reason")
+    @classmethod
+    def validate_reason(cls, value: str) -> str:
+        reason = value.strip()
+        if not reason or len(reason) > 500:
+            raise ValueError("reason must contain 1 to 500 characters")
+        return reason

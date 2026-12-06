@@ -17,7 +17,7 @@ interface RideState {
   setSelectedRideType: (type: CityRideType) => void;
   setRide: (ride: RideResponse | null) => void;
   requestRide: () => Promise<void>;
-  cancelRide: () => Promise<void>;
+  cancelRide: (reason: string) => Promise<void>;
   resetRide: () => void;
 }
 
@@ -84,11 +84,11 @@ export const useRideStore = create<RideState>((set, get) => ({
       set({ status: 'idle', error: e instanceof Error ? e.message : 'Failed to request ride' });
     }
   },
-  cancelRide: async () => {
+  cancelRide: async (reason) => {
     const { activeRideId } = get();
     if (activeRideId) {
       try {
-        await cancelRideApi(activeRideId);
+        await cancelRideApi(activeRideId, reason);
       } catch (e: unknown) {
         set({
           error: e instanceof Error ? e.message : 'Failed to cancel ride',

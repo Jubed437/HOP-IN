@@ -21,6 +21,7 @@ import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { DriverTabParamList, RootStackParamList } from '../../navigation/types';
 import { HeaderBar } from '../../components/common/HeaderBar';
+import { RideCancellationModal } from '../../components/common/RideCancellationModal';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { RideInteractionModal } from '../../components/common/RideInteractionModal';
@@ -115,6 +116,7 @@ export const DriverDashboardScreen: React.FC = () => {
   const [radarConnected, setRadarConnected] = React.useState(false);
   const [usingMockGps, setUsingMockGps] = React.useState(false);
   const [contactModalVisible, setContactModalVisible] = React.useState(false);
+  const [cancellationVisible, setCancellationVisible] = React.useState(false);
   const [locationError, setLocationError] = React.useState<string | null>(null);
   const [pinEntry, setPinEntry] = React.useState('');
   const [waitingSeconds, setWaitingSeconds] = React.useState(0);
@@ -130,6 +132,7 @@ export const DriverDashboardScreen: React.FC = () => {
   const expiringOfferIds = React.useRef(new Set<string>());
   const mockLocationRef = React.useRef(MOCK_DRIVER_LOCATION);
   const hasActiveRide = React.useRef(false);
+  const activeRideIdRef = React.useRef<string | null>(null);
   const realtimeEventVersion = React.useRef(0);
   const latestOfferEvents = React.useRef(
     new Map<string, { version: number; offer: RideOffer | null }>()
@@ -395,6 +398,22 @@ export const DriverDashboardScreen: React.FC = () => {
             ...current,
             offers: current.offers.filter((offer) => offer.id !== message.ride_id),
           }));
+        } else if (message.type === 'ride_cancelled' && typeof message.ride_id === 'string') {
+          realtimeEventVersion.current += 1;
+          latestOfferEvents.current.set(message.ride_id, {
+            version: realtimeEventVersion.current,
+            offer: null,
+          });
+          if (activeRideIdRef.current === message.ride_id) {
+            hasActiveRide.current = false;
+            setRideBoard((current) => ({ ...current, active_ride: null }));
+            void loadRideBoard();
+          } else {
+            setRideBoard((current) => ({
+              ...current,
+              offers: current.offers.filter((offer) => offer.id !== message.ride_id),
+            }));
+          }
         }
       };
       socket.onclose = () => {
@@ -534,6 +553,26 @@ export const DriverDashboardScreen: React.FC = () => {
 
   const activeRide = rideBoard.active_ride;
   hasActiveRide.current = Boolean(activeRide);
+  activeRideIdRef.current = activeRide?.id ?? null;
+  const canCancelActiveRide =
+    !!activeRide && ['accepted', 'driver_arriving', 'driver_arrived'].includes(activeRide.status);
+
+  const handleDriverRideCancelled = () => {
+    setCancellationVisible(false);
+    setRideActionError(null);
+    hasActiveRide.current = false;
+    setRideBoard((current) => ({ ...current, active_ride: null }));
+    void fetchDriverRideBoard()
+      .then((board) => {
+        setRideBoard(board);
+        hasActiveRide.current = Boolean(board.active_ride);
+      })
+      .catch((error: unknown) => {
+        setRideBoardError(
+          error instanceof Error ? error.message : 'Unable to refresh ride requests.'
+        );
+      });
+  };
 
   React.useEffect(() => {
     navigation.setOptions({
@@ -1023,6 +1062,17 @@ export const DriverDashboardScreen: React.FC = () => {
                 </View>
               ) : null}
 
+              {canCancelActiveRide ? (
+                <Button
+                  variant="destructive"
+                  size="md"
+                  loading={rideActionLoading}
+                  onPress={() => setCancellationVisible(true)}
+                >
+                  Cancel ride
+                </Button>
+              ) : null}
+
               {activeRide.status === 'in_progress' ? (
                 <View style={styles.tripActions}>
                   <View style={styles.lockedFare}>
@@ -1168,6 +1218,14 @@ export const DriverDashboardScreen: React.FC = () => {
           pickupAddress={activeRide.pickup_address}
           dropoffAddress={activeRide.dropoff_address}
           onClose={() => setContactModalVisible(false)}
+        />
+      ) : null}
+      {activeRide && canCancelActiveRide ? (
+        <RideCancellationModal
+          visible={cancellationVisible}
+          rideId={activeRide.id}
+          onClose={() => setCancellationVisible(false)}
+          onCancelled={handleDriverRideCancelled}
         />
       ) : null}
     </SafeAreaView>

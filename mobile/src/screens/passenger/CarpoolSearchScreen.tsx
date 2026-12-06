@@ -13,12 +13,14 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { MessageCircle } from 'lucide-react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Filter,
+  ArrowLeftRight,
   MapPin,
   Navigation,
   Search,
@@ -26,15 +28,21 @@ import {
 } from 'lucide-react-native';
 import { RootStackParamList } from '../../navigation/types';
 import { BottomFooterBar } from '../../components/common/BottomFooterBar';
+import { RideInteractionModal } from '../../components/common/RideInteractionModal';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { Input } from '../../components/ui/Input';
 import { useTranslation } from '../../i18n/translations';
-import { bookCarpoolSeat, fetchCarpoolRides } from '../../services/api';
+import {
+  bookCarpoolSeat,
+  fetchCarpoolRides,
+  fetchPassengerCarpoolBookings,
+} from '../../services/api';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useCarpoolStore } from '../../stores/useCarpoolStore';
-import { CarpoolRide } from '../../types';
+import { CarpoolRide, PassengerCarpoolBooking, RideCounterpart } from '../../types';
 import { formatCurrency } from '../../utils/formatters';
+import { swapRoute } from '../../utils/routeSwap';
 import { COLORS, RADIUS, SHADOWS } from '../../theme/tokens';
 
 type NavProp = NativeStackNavigationProp<RootStackParamList>;
@@ -60,6 +68,14 @@ export const CarpoolSearchScreen: React.FC = () => {
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [bookingId, setBookingId] = React.useState<string | null>(null);
   const [showFilters, setShowFilters] = React.useState(false);
+  const [myBookings, setMyBookings] = React.useState<PassengerCarpoolBooking[]>([]);
+  const [bookingsError, setBookingsError] = React.useState<string | null>(null);
+  const [selectedChat, setSelectedChat] = React.useState<{
+    bookingId: string;
+    counterpart: RideCounterpart;
+    pickupAddress: string;
+    dropoffAddress: string;
+  } | null>(null);
 
   const loadRides = React.useCallback(async () => {
     setLoading(true);
@@ -85,6 +101,27 @@ export const CarpoolSearchScreen: React.FC = () => {
     loadRides();
   }, [loadRides]);
 
+  const loadMyBookings = React.useCallback(async () => {
+    if (!isAuthenticated) {
+      setMyBookings([]);
+      return;
+    }
+    try {
+      const bookings = await fetchPassengerCarpoolBookings();
+      setMyBookings(bookings);
+      bookings.forEach((booking) => markBooked(booking.carpoolRideId));
+      setBookingsError(null);
+    } catch (error: unknown) {
+      setBookingsError(
+        error instanceof Error ? error.message : 'Unable to load your booked intercity trips.'
+      );
+    }
+  }, [isAuthenticated, markBooked]);
+
+  React.useEffect(() => {
+    void loadMyBookings();
+  }, [loadMyBookings]);
+
   const combinedRides = React.useMemo(() => {
     return rides.filter((ride) => {
       if (instantBookingOnly && !ride.instantBooking) return false;
@@ -92,6 +129,12 @@ export const CarpoolSearchScreen: React.FC = () => {
       return true;
     });
   }, [rides, instantBookingOnly, seats]);
+
+  const swapCities = () => {
+    const [nextFromCity, nextToCity] = swapRoute(fromCity, toCity);
+    setFilter('fromCity', nextFromCity);
+    setFilter('toCity', nextToCity);
+  };
 
   const handleBookSeat = async (ride: CarpoolRide) => {
     if (!isAuthenticated) {
@@ -102,6 +145,7 @@ export const CarpoolSearchScreen: React.FC = () => {
     try {
       await bookCarpoolSeat(ride.id, seats);
       markBooked(ride.id);
+      await Promise.all([loadMyBookings(), loadRides()]);
       Alert.alert(
         'Seat Reserved!',
         `${seats} seat(s) confirmed for ${ride.origin.city} → ${ride.destination.city}.`
@@ -133,29 +177,132 @@ export const CarpoolSearchScreen: React.FC = () => {
             <Text style={styles.headerTitle}>{t.footerIntercityPool}</Text>
           </View>
 
-          <TouchableOpacity
-            activeOpacity={0.85}
-            onPress={() => setShowFilters((v) => !v)}
-            style={styles.routeSummaryPill}
-          >
-            <Text style={styles.routeSummaryText} numberOfLines={1}>
-              {fromCity || 'Any city'} → {toCity || 'Any city'} • {seats}{' '}
-              {seats === 1 ? 'Seat' : 'Seats'}
-            </Text>
-            <View style={styles.filterToggleIcon}>
+          <View style={styles.routeSummaryPill}>
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => setShowFilters((v) => !v)}
+              style={styles.routeSummaryTextButton}
+            >
+              <Text style={styles.routeSummaryText} numberOfLines={1}>
+                {fromCity || 'Any city'} → {toCity || 'Any city'} • {seats}{' '}
+                {seats === 1 ? 'Seat' : 'Seats'}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Reverse intercity route"
+              accessibilityHint="Swaps the departure and destination cities"
+              activeOpacity={0.75}
+              onPress={swapCities}
+              style={styles.routeSwapIconButton}
+            >
+              <ArrowLeftRight size={19} color="#7F1D1D" />
+            </TouchableOpacity>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={showFilters ? 'Hide ride filters' : 'Edit ride filters'}
+              onPress={() => setShowFilters((v) => !v)}
+              style={styles.filterToggleIcon}
+            >
               <Filter size={13} color="#FFFFFF" />
               {showFilters ? (
                 <ChevronUp size={14} color="#FFFFFF" />
               ) : (
                 <ChevronDown size={14} color="#FFFFFF" />
               )}
-            </View>
-          </TouchableOpacity>
+            </TouchableOpacity>
+          </View>
         </View>
       </View>
 
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.contentInner}>
+          {bookingsError ? (
+            <Card style={styles.errorCard}>
+              <Text style={styles.errorTitle}>Couldn't load your bookings</Text>
+              <Text style={styles.errorMessage}>{bookingsError}</Text>
+              <Button variant="outline" size="sm" onPress={() => void loadMyBookings()}>
+                Try again
+              </Button>
+            </Card>
+          ) : null}
+          {myBookings.length ? (
+            <View style={styles.list}>
+              <Text style={styles.myBookingsTitle}>Your booked intercity trips</Text>
+              {myBookings.map((booking) => {
+                const ride = booking.ride;
+                const counterpart: RideCounterpart = {
+                  id: ride.driverId,
+                  name: ride.driverName || 'Driver',
+                  phone: booking.driverPhone ?? null,
+                  rating: ride.driverRating ?? 5,
+                  total_trips: ride.driverTotalRides ?? 0,
+                  avatar_url: ride.driverAvatar ?? null,
+                  vehicle_model: ride.carModel ?? null,
+                  vehicle_plate: ride.carPlateNumber ?? null,
+                };
+                return (
+                  <Card key={booking.id} style={styles.myBookingCard}>
+                    <View style={styles.myBookingHeader}>
+                      <View style={styles.myBookingDriver}>
+                        {ride.driverAvatar ? (
+                          <Image source={{ uri: ride.driverAvatar }} style={styles.avatar} />
+                        ) : (
+                          <View style={[styles.avatar, styles.avatarPlaceholder]}>
+                            <User size={20} color={COLORS.slate[500]} />
+                          </View>
+                        )}
+                        <View style={styles.myBookingDriverCopy}>
+                          <Text style={styles.myBookingDriverName}>
+                            {ride.driverName || 'Driver details unavailable'}
+                          </Text>
+                          <Text style={styles.myBookingDetail}>
+                            ★ {(ride.driverRating ?? 5).toFixed(1)}
+                            {ride.driverVerificationStatus === 'approved' ? ' · Verified' : ''}
+                          </Text>
+                        </View>
+                      </View>
+                      <Text style={styles.bookingConfirmed}>CONFIRMED</Text>
+                    </View>
+                    <Text style={styles.myBookingRoute}>
+                      {ride.origin.city} → {ride.destination.city}
+                    </Text>
+                    <Text style={styles.myBookingDetail}>
+                      {ride.origin.address} → {ride.destination.address}
+                    </Text>
+                    <Text style={styles.myBookingDetail}>
+                      {ride.departureTime} · {booking.seatsBooked}{' '}
+                      {booking.seatsBooked === 1 ? 'seat' : 'seats'} ·{' '}
+                      {formatCurrency(booking.totalPrice)}
+                    </Text>
+                    {ride.carModel || ride.carPlateNumber ? (
+                      <Text style={styles.myBookingDetail}>
+                        {[ride.carModel, ride.carPlateNumber].filter(Boolean).join(' · ')}
+                      </Text>
+                    ) : null}
+                    {booking.driverPhone ? (
+                      <Text style={styles.myBookingDetail}>{booking.driverPhone}</Text>
+                    ) : null}
+                    <Button
+                      size="md"
+                      fullWidth
+                      leftIcon={<MessageCircle size={17} color={COLORS.white} />}
+                      onPress={() =>
+                        setSelectedChat({
+                          bookingId: booking.id,
+                          counterpart,
+                          pickupAddress: ride.origin.address,
+                          dropoffAddress: ride.destination.address,
+                        })
+                      }
+                    >
+                      Chat with driver
+                    </Button>
+                  </Card>
+                );
+              })}
+            </View>
+          ) : null}
           {/* Expandable Search & Filters */}
           {showFilters && (
             <Card style={styles.searchCard}>
@@ -352,6 +499,18 @@ export const CarpoolSearchScreen: React.FC = () => {
       </ScrollView>
 
       {isStandalone && <BottomFooterBar activeTab="intercity" />}
+      {selectedChat ? (
+        <RideInteractionModal
+          visible
+          rideId={selectedChat.bookingId}
+          role="passenger"
+          contextType="carpool"
+          counterpart={selectedChat.counterpart}
+          pickupAddress={selectedChat.pickupAddress}
+          dropoffAddress={selectedChat.dropoffAddress}
+          onClose={() => setSelectedChat(null)}
+        />
+      ) : null}
     </SafeAreaView>
   );
 };
@@ -399,14 +558,25 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   routeSummaryText: {
-    flex: 1,
     color: '#FFFFFF',
     fontSize: 13,
     fontWeight: '700',
   },
+  routeSummaryTextButton: { flex: 1, justifyContent: 'center', minWidth: 0 },
+  routeSwapIconButton: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: RADIUS.full,
+    backgroundColor: '#FFFFFF',
+  },
   filterToggleIcon: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    minWidth: 36,
+    minHeight: 36,
     gap: 3,
   },
   scroll: {
@@ -422,6 +592,33 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   searchCard: { gap: 10 },
+  myBookingsTitle: {
+    color: COLORS.brand.navy,
+    fontSize: 17,
+    fontWeight: '800',
+  },
+  myBookingCard: { gap: 10, borderColor: COLORS.brand.green, borderWidth: 1.5 },
+  myBookingHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  myBookingDriver: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
+  myBookingDriverCopy: { flex: 1, gap: 3 },
+  myBookingDriverName: { color: COLORS.brand.navy, fontSize: 15, fontWeight: '800' },
+  myBookingDetail: { color: COLORS.slate[600], fontSize: 12, lineHeight: 18 },
+  myBookingRoute: { color: COLORS.brand.navy, fontSize: 16, fontWeight: '800' },
+  bookingConfirmed: {
+    color: COLORS.brand.greenDark,
+    backgroundColor: COLORS.semantic.emerald50,
+    overflow: 'hidden',
+    borderRadius: RADIUS.full,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    fontSize: 9,
+    fontWeight: '900',
+  },
   errorCard: {
     gap: 8,
     borderColor: COLORS.semantic.destructiveLight,

@@ -1,3 +1,4 @@
+import math
 import random
 from datetime import datetime, timezone
 from typing import List, Dict, Any
@@ -18,7 +19,7 @@ from app.schemas.ride import (
     CreateRideRequest, RideResponse, RideInteractionResponse,
     RideCounterpartResponse, RideOfferResponse, DriverRideBoardResponse,
     RideChatSendRequest, RideChatMessageResponse, RideStartRequest,
-    RideRatingRequest, DriverRadarLocation
+    RideRatingRequest, DriverRadarLocation, RideCancellationRequest
 )
 from app.services.fare_calculator import (
     calculate_tier_estimates,
@@ -243,17 +244,28 @@ async def get_driver_ride_board(
             RideDriverDecline.ride_id == Ride.id,
             RideDriverDecline.driver_id == driver.id,
         ).exists()
-        offers_result = await db.execute(
+        offers_query = (
             select(Ride)
             .where(Ride.status == "searching", Ride.driver_id.is_(None), ~declined)
-            .order_by(Ride.created_at.asc())
-            .limit(100)
         )
         if driver.current_lat is not None and driver.current_lng is not None:
             driver_lat = float(driver.current_lat)
             driver_lng = float(driver.current_lng)
+            latitude_delta = MAX_RADAR_PICKUP_DISTANCE_KM / 111.0
+            longitude_delta = MAX_RADAR_PICKUP_DISTANCE_KM / (
+                111.0 * max(abs(math.cos(math.radians(driver_lat))), 0.01)
+            )
+            offers_query = offers_query.where(
+                Ride.pickup_lat.between(driver_lat - latitude_delta, driver_lat + latitude_delta),
+                Ride.pickup_lng.between(driver_lng - longitude_delta, driver_lng + longitude_delta),
+            )
+        offers_query = offers_query.order_by(Ride.created_at.desc()).limit(100)
+        offers_result = await db.execute(offers_query)
+        candidate_rides = offers_result.scalars().all()
+
+        if driver.current_lat is not None and driver.current_lng is not None:
             nearby_offers = []
-            for ride in offers_result.scalars().all():
+            for ride in candidate_rides:
                 pickup_distance = calculate_haversine_distance(
                     driver_lat,
                     driver_lng,
@@ -263,23 +275,26 @@ async def get_driver_ride_board(
                 if pickup_distance <= MAX_RADAR_PICKUP_DISTANCE_KM:
                     nearby_offers.append((pickup_distance, ride))
             nearby_offers.sort(key=lambda item: item[0])
-            offers = [
-                RideOfferResponse(
-                    id=ride.id,
-                    ride_code=ride.ride_code,
-                    vehicle_type=ride.vehicle_type,
-                    pickup_address=ride.pickup_address,
-                    pickup_lat=float(ride.pickup_lat),
-                    pickup_lng=float(ride.pickup_lng),
-                    pickup_distance_km=pickup_distance,
-                    dropoff_address=ride.dropoff_address,
-                    distance_km=float(ride.distance_km),
-                    duration_mins=ride.duration_mins,
-                    estimated_fare=float(ride.estimated_fare),
-                    created_at=ride.created_at,
-                )
-                for pickup_distance, ride in nearby_offers[:20]
-            ]
+        else:
+            nearby_offers = [(None, ride) for ride in candidate_rides]
+
+        offers = [
+            RideOfferResponse(
+                id=ride.id,
+                ride_code=ride.ride_code,
+                vehicle_type=ride.vehicle_type,
+                pickup_address=ride.pickup_address,
+                pickup_lat=float(ride.pickup_lat),
+                pickup_lng=float(ride.pickup_lng),
+                pickup_distance_km=pickup_distance,
+                dropoff_address=ride.dropoff_address,
+                distance_km=float(ride.distance_km),
+                duration_mins=ride.duration_mins,
+                estimated_fare=float(ride.estimated_fare),
+                created_at=ride.created_at,
+            )
+            for pickup_distance, ride in nearby_offers[:20]
+        ]
 
     interaction = (
         await _build_interaction_response(db, active_ride, current_user)
@@ -493,21 +508,62 @@ async def send_ride_message(
     return message
 
 @router.post("/{ride_id}/cancel")
-async def cancel_ride(ride_id: str, db: AsyncSession = Depends(get_db), current_user: dict = Depends(current_user_dep)):
-    """Cancels a pending or searching ride. Only the ride's passenger may cancel."""
-    stmt = select(Ride).where(Ride.id == ride_id)
+async def cancel_ride(
+    ride_id: str,
+    payload: RideCancellationRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: dict = Depends(current_user_dep),
+):
+    """Allows the passenger or assigned driver to cancel before a trip starts."""
+    stmt = select(Ride).where(Ride.id == ride_id).with_for_update()
     result = await db.execute(stmt)
     ride = result.scalar_one_or_none()
     if not ride:
         raise HTTPException(status_code=404, detail="Ride not found")
-    if ride.passenger_id != current_user["user_id"]:
+    is_passenger = (
+        current_user.get("role") == "passenger"
+        and ride.passenger_id == current_user["user_id"]
+    )
+    is_assigned_driver = False
+    if current_user.get("role") == "driver" and ride.driver_id is not None:
+        assigned_driver_result = await db.execute(
+            select(Driver.id).where(
+                Driver.id == ride.driver_id,
+                Driver.user_id == current_user["user_id"],
+            )
+        )
+        is_assigned_driver = assigned_driver_result.scalar_one_or_none() is not None
+    if not is_passenger and not is_assigned_driver:
         raise HTTPException(status_code=403, detail="Not authorized to cancel this ride")
-    if ride.status not in {"requested", "searching"}:
+    if ride.status not in {
+        "requested",
+        "searching",
+        "accepted",
+        "driver_arriving",
+        "driver_arrived",
+    }:
         raise HTTPException(status_code=400, detail="Ride cannot be cancelled in its current state")
 
     ride.status = "cancelled"
+    ride.cancelled_reason = payload.reason
+    db.add(
+        RideStatusHistory(
+            ride_id=ride.id,
+            status="cancelled",
+            notes=f"Cancelled by {'driver' if is_assigned_driver else 'passenger'}: {payload.reason}",
+        )
+    )
     await db.commit()
-    await manager.broadcast_ride_update(ride_id, {"type": "ride_cancelled", "ride_id": ride_id})
+    cancellation_event = {
+        "type": "ride_cancelled",
+        "ride_id": ride_id,
+        "reason": payload.reason,
+    }
+    await manager.broadcast_ride_update(ride_id, cancellation_event)
+    if is_assigned_driver and ride.driver_id:
+        await manager.notify_driver_new_request(ride.driver_id, cancellation_event)
+    else:
+        await manager.broadcast_driver_radar(cancellation_event)
     return {"status": "cancelled", "ride_id": ride_id}
 
 @router.post("/{ride_id}/complete")

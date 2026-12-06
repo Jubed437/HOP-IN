@@ -33,6 +33,20 @@ def _city_from_components(components: Any) -> Optional[str]:
     return None
 
 
+def _postal_code_from_components(components: Any) -> Optional[str]:
+    if not isinstance(components, list):
+        return None
+    for component in components:
+        if (
+            isinstance(component, dict)
+            and isinstance(component.get("types"), list)
+            and "postal_code" in component["types"]
+            and isinstance(component.get("long_name"), str)
+        ):
+            return component["long_name"]
+    return None
+
+
 def _valid_coords(latitude: Any, longitude: Any) -> bool:
     return (
         not isinstance(latitude, bool)
@@ -85,6 +99,9 @@ def _format_photon_feature(feature: dict[str, Any]) -> Optional[GeocodeResponse]
         lat=float(latitude),
         lng=float(longitude),
         city=city if isinstance(city, str) else None,
+        postal_code=(
+            props.get("postcode") if isinstance(props.get("postcode"), str) else None
+        ),
     )
 
 
@@ -145,6 +162,7 @@ async def _geocode_with_google(address: str, api_key: str) -> GeocodeResponse:
         lat=float(latitude),
         lng=float(longitude),
         city=_city_from_components(result.get("address_components")),
+        postal_code=_postal_code_from_components(result.get("address_components")),
     )
 
 
@@ -202,6 +220,11 @@ async def _geocode_with_osm(address: str) -> GeocodeResponse:
                         lat=latitude,
                         lng=longitude,
                         city=city if isinstance(city, str) else None,
+                        postal_code=(
+                            addr_details.get("postcode")
+                            if isinstance(addr_details.get("postcode"), str)
+                            else None
+                        ),
                     )
     except (httpx.HTTPError, ValueError):
         pass

@@ -52,6 +52,7 @@ export type CityRideType = 'bike' | 'auto' | 'cab_economy' | 'cab_premium';
 export interface LocationPoint {
   address: string;
   city?: string;
+  postal_code?: string | null;
   lat?: number;
   lng?: number;
 }
@@ -63,6 +64,7 @@ export interface CarpoolLocationPoint extends LocationPoint {
 export interface GeocodedLocation {
   address: string;
   city?: string | null;
+  postal_code?: string | null;
   lat: number;
   lng: number;
 }
@@ -179,6 +181,10 @@ export interface DriverCarpoolBooking {
   id: string;
   passengerId: string;
   passengerName: string;
+  passengerPhone?: string | null;
+  passengerAvatar?: string | null;
+  passengerRating?: number | null;
+  passengerTotalRides?: number | null;
   seatsBooked: number;
   totalPrice: number;
   bookingStatus: string;
@@ -187,6 +193,27 @@ export interface DriverCarpoolBooking {
 export interface DriverCarpool extends CarpoolRide {
   status: string;
   bookings: DriverCarpoolBooking[];
+}
+
+export interface PassengerCarpoolBooking {
+  id: string;
+  carpoolRideId: string;
+  passengerId: string;
+  seatsBooked: number;
+  totalPrice: number;
+  bookingStatus: string;
+  createdAt: string;
+  driverPhone?: string | null;
+  ride: CarpoolRide & { status: string };
+}
+
+export interface CarpoolNotification {
+  id: string;
+  title: string;
+  message: string;
+  type: string;
+  is_read: boolean;
+  created_at: string;
 }
 
 export interface Booking {

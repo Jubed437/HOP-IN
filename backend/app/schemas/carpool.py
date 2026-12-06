@@ -75,6 +75,13 @@ class CarpoolResponse(BaseModel):
 class CarpoolBookingCreate(BaseModel):
     seats_count: int = 1
 
+    @field_validator("seats_count")
+    @classmethod
+    def validate_seats_count(cls, value: int) -> int:
+        if value < 1 or value > 6:
+            raise ValueError("seats_count must be between 1 and 6")
+        return value
+
 class CarpoolBookingResponse(BaseModel):
     id: str
     carpool_ride_id: str
@@ -89,7 +96,31 @@ class CarpoolBookingResponse(BaseModel):
 
 class DriverCarpoolBookingResponse(CarpoolBookingResponse):
     passenger_name: Optional[str] = None
+    passenger_phone: Optional[str] = None
+    passenger_avatar: Optional[str] = None
+    passenger_rating: Optional[float] = None
+    passenger_total_rides: Optional[int] = None
 
 
 class DriverCarpoolResponse(CarpoolResponse):
     bookings: List[DriverCarpoolBookingResponse] = Field(default_factory=list)
+
+
+class PassengerCarpoolRideResponse(CarpoolResponse):
+    status: str
+
+
+class PassengerCarpoolBookingResponse(CarpoolBookingResponse):
+    ride: PassengerCarpoolRideResponse
+    driver_phone: Optional[str] = None
+
+
+class CarpoolNotificationResponse(BaseModel):
+    id: str
+    title: str
+    message: str
+    type: str
+    is_read: bool
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)

@@ -4,18 +4,26 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useIsFocused, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { MessageCircle, X } from 'lucide-react-native';
 import { RootStackParamList } from '../../navigation/types';
 import { HeaderBar } from '../../components/common/HeaderBar';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
-import { fetchDriverCarpools } from '../../services/api';
+import { RideInteractionModal } from '../../components/common/RideInteractionModal';
+import {
+  fetchCarpoolNotifications,
+  fetchDriverCarpools,
+  markCarpoolNotificationRead,
+  openAuthenticatedWebSocket,
+} from '../../services/api';
 import { useAuthStore } from '../../stores/useAuthStore';
-import { DriverCarpool } from '../../types';
+import { CarpoolNotification, DriverCarpool, RideCounterpart } from '../../types';
 import { formatCurrency } from '../../utils/formatters';
 import { COLORS, RADIUS } from '../../theme/tokens';
 
@@ -24,10 +32,18 @@ type NavProp = NativeStackNavigationProp<RootStackParamList>;
 export const DriverIntercityScreen: React.FC = () => {
   const navigation = useNavigation<NavProp>();
   const isFocused = useIsFocused();
-  const { logout } = useAuthStore();
+  const { logout, token } = useAuthStore();
   const [rides, setRides] = React.useState<DriverCarpool[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState<string | null>(null);
+  const [notifications, setNotifications] = React.useState<CarpoolNotification[]>([]);
+  const [notificationError, setNotificationError] = React.useState<string | null>(null);
+  const [chat, setChat] = React.useState<{
+    bookingId: string;
+    counterpart: RideCounterpart;
+    pickupAddress: string;
+    dropoffAddress: string;
+  } | null>(null);
 
   const loadRides = React.useCallback(async () => {
     setLoading(true);
@@ -43,12 +59,121 @@ export const DriverIntercityScreen: React.FC = () => {
     }
   }, []);
 
+  const loadNotifications = React.useCallback(async () => {
+    try {
+      setNotifications(await fetchCarpoolNotifications());
+      setNotificationError(null);
+    } catch (error: unknown) {
+      setNotificationError(
+        error instanceof Error ? error.message : 'Unable to load booking notifications.'
+      );
+    }
+  }, []);
+
   React.useEffect(() => {
-    if (isFocused) void loadRides();
-  }, [isFocused, loadRides]);
+    if (!isFocused) return undefined;
+    let active = true;
+    let retryCount = 0;
+    let reconnectTimer: ReturnType<typeof setTimeout>;
+    let socket: WebSocket | null = null;
+
+    void loadRides();
+    void loadNotifications();
+
+    const scheduleReconnect = () => {
+      const delay = Math.min(1000 * 2 ** retryCount, 15000);
+      retryCount += 1;
+      reconnectTimer = setTimeout(connect, delay);
+    };
+
+    const connect = () => {
+      if (!active) return;
+      try {
+        socket = openAuthenticatedWebSocket('/ws/carpools/driver');
+      } catch (error: unknown) {
+        setNotificationError(
+          error instanceof Error ? error.message : 'Unable to connect for booking notifications.'
+        );
+        scheduleReconnect();
+        return;
+      }
+      socket.onopen = () => {
+        retryCount = 0;
+        setNotificationError(null);
+      };
+      socket.onmessage = (event) => {
+        let message: { type?: unknown; notification?: unknown };
+        try {
+          message = JSON.parse(String(event.data)) as {
+            type?: unknown;
+            notification?: unknown;
+          };
+        } catch {
+          setNotificationError('Received an invalid booking notification.');
+          return;
+        }
+        if (
+          message.type !== 'carpool_booking' ||
+          typeof message.notification !== 'object' ||
+          message.notification === null ||
+          Array.isArray(message.notification)
+        ) {
+          return;
+        }
+        const notification = message.notification as Record<string, unknown>;
+        if (
+          typeof notification.id !== 'string' ||
+          typeof notification.title !== 'string' ||
+          typeof notification.message !== 'string' ||
+          typeof notification.type !== 'string' ||
+          typeof notification.is_read !== 'boolean' ||
+          typeof notification.created_at !== 'string'
+        ) {
+          setNotificationError('Received an invalid booking notification.');
+          return;
+        }
+        const bookingNotice: CarpoolNotification = {
+          id: notification.id,
+          title: notification.title,
+          message: notification.message,
+          type: notification.type,
+          is_read: notification.is_read,
+          created_at: notification.created_at,
+        };
+        setNotifications((current) =>
+          current.some((item) => item.id === bookingNotice.id)
+            ? current
+            : [bookingNotice, ...current]
+        );
+        void loadRides();
+      };
+      socket.onclose = () => {
+        if (active) scheduleReconnect();
+      };
+    };
+
+    connect();
+    return () => {
+      active = false;
+      clearTimeout(reconnectTimer);
+      socket?.close();
+    };
+  }, [isFocused, loadNotifications, loadRides, token]);
 
   const publishRide = () => {
     navigation.navigate('DriverTabs', { screen: 'OfferRide' });
+  };
+
+  const dismissNotification = async (notificationId: string) => {
+    try {
+      await markCarpoolNotificationRead(notificationId);
+      setNotifications((current) => current.filter((item) => item.id !== notificationId));
+      setNotificationError(null);
+    } catch (error: unknown) {
+      setNotificationError(
+        error instanceof Error ? error.message : 'Unable to dismiss this notification.'
+      );
+    }
   };
 
   return (
@@ -64,6 +189,27 @@ export const DriverIntercityScreen: React.FC = () => {
       />
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        {notifications.length ? (
+          <View style={styles.notificationList}>
+            {notifications.map((notification) => (
+              <View key={notification.id} style={styles.notificationBanner}>
+                <View style={styles.notificationCopy}>
+                  <Text style={styles.notificationTitle}>{notification.title}</Text>
+                  <Text style={styles.notificationMessage}>{notification.message}</Text>
+                </View>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel="Dismiss booking notification"
+                  onPress={() => void dismissNotification(notification.id)}
+                  style={styles.dismissButton}
+                >
+                  <X size={18} color={COLORS.brand.navy} />
+                </TouchableOpacity>
+              </View>
+            ))}
+          </View>
+        ) : null}
+        {notificationError ? <Text style={styles.notificationError}>{notificationError}</Text> : null}
         <View style={styles.heading}>
           <View style={styles.headingCopy}>
             <Text style={styles.title}>Your Intercity Trips</Text>
@@ -130,8 +276,42 @@ export const DriverIntercityScreen: React.FC = () => {
                           {booking.seatsBooked} {booking.seatsBooked === 1 ? 'seat' : 'seats'} ·{' '}
                           {booking.bookingStatus}
                         </Text>
+                        {booking.passengerPhone ? (
+                          <Text style={styles.detail}>{booking.passengerPhone}</Text>
+                        ) : null}
+                        {typeof booking.passengerRating === 'number' ? (
+                          <Text style={styles.detail}>
+                            ★ {booking.passengerRating.toFixed(1)}
+                            {typeof booking.passengerTotalRides === 'number'
+                              ? ` · ${booking.passengerTotalRides} trips`
+                              : ''}
+                          </Text>
+                        ) : null}
                       </View>
-                      <Text style={styles.price}>{formatCurrency(booking.totalPrice)}</Text>
+                      <View style={styles.bookingActions}>
+                        <Text style={styles.price}>{formatCurrency(booking.totalPrice)}</Text>
+                        <Button
+                          size="sm"
+                          leftIcon={<MessageCircle size={15} color={COLORS.white} />}
+                          onPress={() =>
+                            setChat({
+                              bookingId: booking.id,
+                              counterpart: {
+                                id: booking.passengerId,
+                                name: booking.passengerName,
+                                phone: booking.passengerPhone ?? null,
+                                rating: booking.passengerRating ?? 5,
+                                total_trips: booking.passengerTotalRides ?? 0,
+                                avatar_url: booking.passengerAvatar ?? null,
+                              },
+                              pickupAddress: ride.origin.address,
+                              dropoffAddress: ride.destination.address,
+                            })
+                          }
+                        >
+                          Message
+                        </Button>
+                      </View>
                     </View>
                   ))
                 )}
@@ -140,6 +320,18 @@ export const DriverIntercityScreen: React.FC = () => {
           </View>
         )}
       </ScrollView>
+      {chat ? (
+        <RideInteractionModal
+          visible
+          rideId={chat.bookingId}
+          role="driver"
+          contextType="carpool"
+          counterpart={chat.counterpart}
+          pickupAddress={chat.pickupAddress}
+          dropoffAddress={chat.dropoffAddress}
+          onClose={() => setChat(null)}
+        />
+      ) : null}
     </SafeAreaView>
   );
 };
@@ -155,6 +347,22 @@ const styles = StyleSheet.create({
     paddingBottom: 32,
     gap: 18,
   },
+  notificationList: { gap: 8 },
+  notificationBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.brand.yellowPale,
+    borderWidth: 1,
+    borderColor: COLORS.brand.yellow,
+    padding: 12,
+  },
+  notificationCopy: { flex: 1, gap: 3 },
+  notificationTitle: { color: COLORS.brand.navy, fontSize: 13, fontWeight: '900' },
+  notificationMessage: { color: COLORS.slate[700], fontSize: 12, lineHeight: 17 },
+  notificationError: { color: COLORS.semantic.rose400, fontSize: 12 },
+  dismissButton: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
   heading: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -275,6 +483,7 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 4,
   },
+  bookingActions: { alignItems: 'flex-end', gap: 8 },
   passengerName: {
     color: COLORS.white,
     fontSize: 13,

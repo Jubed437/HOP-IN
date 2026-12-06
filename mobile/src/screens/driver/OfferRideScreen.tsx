@@ -1,9 +1,23 @@
 import React from 'react';
-import { ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import {
+  Modal,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { CheckCircle2 } from 'lucide-react-native';
+import {
+  CalendarDays,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  ArrowUpDown,
+} from 'lucide-react-native';
 import { RootStackParamList } from '../../navigation/types';
 import { HeaderBar } from '../../components/common/HeaderBar';
 import { Button } from '../../components/ui/Button';
@@ -11,9 +25,31 @@ import { Card } from '../../components/ui/Card';
 import { Input } from '../../components/ui/Input';
 import { publishCarpoolRide } from '../../services/api';
 import { useAuthStore } from '../../stores/useAuthStore';
+import { swapRoute as swapRouteValues } from '../../utils/routeSwap';
 import { COLORS, RADIUS } from '../../theme/tokens';
 
 type NavProp = NativeStackNavigationProp<RootStackParamList>;
+
+const getDateKey = (value: Date): string =>
+  `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(
+    value.getDate()
+  ).padStart(2, '0')}`;
+
+const formatDateLabel = (value: string): string => {
+  if (!value) return 'Choose departure date';
+  const [year, month, day] = value.split('-').map(Number);
+  return new Date(year, month - 1, day).toLocaleDateString(undefined, {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+};
+
+const normalizeDepartureTime = (value: string): string => {
+  const digits = value.replace(/\D/g, '').slice(0, 4);
+  return digits.length > 2 ? `${digits.slice(0, 2)}:${digits.slice(2)}` : digits;
+};
 
 export const OfferRideScreen: React.FC = () => {
   const navigation = useNavigation<NavProp>();
@@ -29,30 +65,74 @@ export const OfferRideScreen: React.FC = () => {
   const [destAddress, setDestAddress] = React.useState('');
   const [date, setDate] = React.useState('');
   const [time, setTime] = React.useState('');
+  const [calendarVisible, setCalendarVisible] = React.useState(false);
+  const [visibleMonth, setVisibleMonth] = React.useState(
+    () => new Date(new Date().getFullYear(), new Date().getMonth(), 1)
+  );
   const [seats, setSeats] = React.useState('');
   const [price, setPrice] = React.useState('');
   const [instantBooking, setInstantBooking] = React.useState(true);
+
+  const swapRoute = () => {
+    const [nextOriginCity, nextDestCity] = swapRouteValues(originCity, destCity);
+    const [nextOriginAddress, nextDestAddress] = swapRouteValues(originAddress, destAddress);
+    setOriginCity(nextOriginCity);
+    setDestCity(nextDestCity);
+    setOriginAddress(nextOriginAddress);
+    setDestAddress(nextDestAddress);
+    setFormError(null);
+  };
+
+  const todayKey = getDateKey(new Date());
+  const calendarDays = React.useMemo(() => {
+    const firstDay = new Date(visibleMonth.getFullYear(), visibleMonth.getMonth(), 1);
+    const daysInMonth = new Date(
+      visibleMonth.getFullYear(),
+      visibleMonth.getMonth() + 1,
+      0
+    ).getDate();
+    const leadingBlanks = firstDay.getDay();
+    return Array.from({ length: 42 }, (_, index) => {
+      const day = index - leadingBlanks + 1;
+      return day > 0 && day <= daysInMonth
+        ? new Date(visibleMonth.getFullYear(), visibleMonth.getMonth(), day)
+        : null;
+    });
+  }, [visibleMonth]);
 
   const handlePublish = async () => {
     const totalSeats = Number(seats);
     const pricePerSeat = Number(price);
     const departureTime = new Date(`${date}T${time}:00`);
+    if (!originCity.trim() || !originAddress.trim() || !destCity.trim() || !destAddress.trim()) {
+      setFormError('Enter the origin city, pickup hub, destination city, and drop-off hub.');
+      return;
+    }
+    if (!date) {
+      setFormError('Choose a departure date from the calendar.');
+      return;
+    }
+    const [hours, minutes] = time.split(':').map(Number);
     if (
-      !originCity.trim() ||
-      !originAddress.trim() ||
-      !destCity.trim() ||
-      !destAddress.trim() ||
-      !date ||
-      !time ||
-      !Number.isInteger(totalSeats) ||
-      totalSeats < 1 ||
-      totalSeats > 6 ||
-      !Number.isFinite(pricePerSeat) ||
-      pricePerSeat <= 0 ||
-      Number.isNaN(departureTime.getTime()) ||
-      departureTime <= new Date()
+      !/^\d{2}:\d{2}$/.test(time) ||
+      !Number.isInteger(hours) ||
+      !Number.isInteger(minutes) ||
+      hours > 23 ||
+      minutes > 59
     ) {
-      setFormError('Enter valid route details, a future departure time, 1–6 seats, and a positive price.');
+      setFormError('Enter a departure time in 24-hour format, for example 09:30.');
+      return;
+    }
+    if (Number.isNaN(departureTime.getTime()) || departureTime <= new Date()) {
+      setFormError('Choose a departure date and time in the future.');
+      return;
+    }
+    if (!Number.isInteger(totalSeats) || totalSeats < 1 || totalSeats > 6) {
+      setFormError('Available seats must be a whole number from 1 to 6.');
+      return;
+    }
+    if (!Number.isFinite(pricePerSeat) || pricePerSeat <= 0) {
+      setFormError('Enter a price per seat greater than ₹0.');
       return;
     }
 
@@ -134,6 +214,16 @@ export const OfferRideScreen: React.FC = () => {
                 </View>
               </View>
 
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Swap origin and destination route"
+                onPress={swapRoute}
+                style={styles.swapRouteButton}
+              >
+                <ArrowUpDown size={15} color={COLORS.brand.yellow} />
+                <Text style={styles.swapRouteText}>Swap route</Text>
+              </TouchableOpacity>
+
               <View style={styles.row}>
                 <View style={{ flex: 1 }}>
                   <Input
@@ -155,10 +245,28 @@ export const OfferRideScreen: React.FC = () => {
 
               <View style={styles.row}>
                 <View style={{ flex: 1 }}>
-                  <Input theme="dark" label="Date" value={date} onChangeText={setDate} />
+                  <Text style={styles.fieldLabel}>Departure Date</Text>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel={`Choose departure date. ${date ? formatDateLabel(date) : ''}`}
+                    onPress={() => setCalendarVisible(true)}
+                    style={styles.datePickerButton}
+                  >
+                    <CalendarDays size={18} color={COLORS.brand.yellow} />
+                    <Text style={[styles.datePickerText, !date && styles.datePickerPlaceholder]}>
+                      {formatDateLabel(date)}
+                    </Text>
+                  </TouchableOpacity>
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Input theme="dark" label="Time (24h)" value={time} onChangeText={setTime} />
+                  <Input
+                    theme="dark"
+                    label="Departure Time (24h)"
+                    value={time}
+                    onChangeText={(value) => setTime(normalizeDepartureTime(value))}
+                    placeholder="e.g. 09:30"
+                    maxLength={5}
+                  />
                 </View>
               </View>
 
@@ -206,6 +314,102 @@ export const OfferRideScreen: React.FC = () => {
           )}
         </Card>
       </ScrollView>
+      <Modal
+        visible={calendarVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setCalendarVisible(false)}
+      >
+        <View style={styles.calendarBackdrop}>
+          <View style={styles.calendarCard}>
+            <View style={styles.calendarHeader}>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Previous month"
+                disabled={
+                  visibleMonth.getFullYear() === new Date().getFullYear() &&
+                  visibleMonth.getMonth() === new Date().getMonth()
+                }
+                onPress={() =>
+                  setVisibleMonth(
+                    (month) => new Date(month.getFullYear(), month.getMonth() - 1, 1)
+                  )
+                }
+                style={styles.monthButton}
+              >
+                <ChevronLeft size={22} color={COLORS.slate[700]} />
+              </TouchableOpacity>
+              <Text style={styles.calendarTitle}>
+                {visibleMonth.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}
+              </Text>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Next month"
+                onPress={() =>
+                  setVisibleMonth(
+                    (month) => new Date(month.getFullYear(), month.getMonth() + 1, 1)
+                  )
+                }
+                style={styles.monthButton}
+              >
+                <ChevronRight size={22} color={COLORS.slate[700]} />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.weekdayRow}>
+              {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day) => (
+                <Text key={day} style={styles.weekday}>
+                  {day}
+                </Text>
+              ))}
+            </View>
+            <View style={styles.calendarGrid}>
+              {calendarDays.map((day, index) => {
+                if (!day) return <View key={`blank-${index}`} style={styles.calendarCell} />;
+                const dayKey = getDateKey(day);
+                const isPast = dayKey < todayKey;
+                const isSelected = date === dayKey;
+                return (
+                  <TouchableOpacity
+                    key={dayKey}
+                    accessibilityRole="button"
+                    accessibilityLabel={day.toLocaleDateString()}
+                    accessibilityState={{ selected: isSelected, disabled: isPast }}
+                    disabled={isPast}
+                    onPress={() => {
+                      setDate(dayKey);
+                      setFormError(null);
+                      setCalendarVisible(false);
+                    }}
+                    style={[
+                      styles.calendarCell,
+                      isSelected && styles.calendarCellSelected,
+                      isPast && styles.calendarCellDisabled,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.calendarDay,
+                        isSelected && styles.calendarDaySelected,
+                        isPast && styles.calendarDayDisabled,
+                      ]}
+                    >
+                      {day.getDate()}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            <Button
+              variant="ghost"
+              size="md"
+              onPress={() => setCalendarVisible(false)}
+            >
+              Close calendar
+            </Button>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 };
@@ -219,6 +423,39 @@ const styles = StyleSheet.create({
   formCard: { padding: 18 },
   form: { gap: 12 },
   row: { flexDirection: 'row', gap: 10 },
+  swapRouteButton: {
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    minHeight: 34,
+    paddingHorizontal: 12,
+    borderRadius: RADIUS.full,
+    backgroundColor: COLORS.slate[800],
+  },
+  swapRouteText: { color: COLORS.white, fontSize: 11, fontWeight: '700' },
+  fieldLabel: {
+    color: COLORS.slate[400],
+    fontSize: 11,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+    marginBottom: 6,
+  },
+  datePickerButton: {
+    minHeight: 46,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderColor: COLORS.slate[700],
+    backgroundColor: COLORS.slate[900],
+    paddingHorizontal: 12,
+  },
+  datePickerText: { flex: 1, color: COLORS.white, fontSize: 13, fontWeight: '600' },
+  datePickerPlaceholder: { color: COLORS.slate[500] },
   switchRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -238,4 +475,52 @@ const styles = StyleSheet.create({
   successTitle: { fontSize: 19, fontWeight: '800', color: COLORS.white },
   successSub: { fontSize: 13, color: COLORS.slate[400], textAlign: 'center', lineHeight: 19 },
   formError: { fontSize: 12, color: COLORS.semantic.rose400 },
+  calendarBackdrop: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: 'rgba(2, 6, 23, 0.68)',
+    padding: 18,
+  },
+  calendarCard: {
+    width: '100%',
+    maxWidth: 380,
+    borderRadius: 22,
+    backgroundColor: COLORS.white,
+    padding: 18,
+    gap: 14,
+  },
+  calendarHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  monthButton: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  calendarTitle: { color: COLORS.slate[900], fontSize: 17, fontWeight: '800' },
+  weekdayRow: { flexDirection: 'row' },
+  weekday: {
+    flex: 1,
+    color: COLORS.slate[500],
+    fontSize: 11,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  calendarGrid: { flexDirection: 'row', flexWrap: 'wrap' },
+  calendarCell: {
+    width: `${100 / 7}%`,
+    aspectRatio: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 20,
+  },
+  calendarCellSelected: { backgroundColor: COLORS.brand.navy },
+  calendarCellDisabled: { opacity: 0.35 },
+  calendarDay: { color: COLORS.slate[800], fontSize: 14, fontWeight: '600' },
+  calendarDaySelected: { color: COLORS.white, fontWeight: '800' },
+  calendarDayDisabled: { color: COLORS.slate[400] },
 });

@@ -6,6 +6,7 @@ import {
   AuthSessionResponse,
   OtpSendResponse,
   CarpoolAmenity,
+  CarpoolNotification,
   DriverCarpool,
   DriverCarpoolBooking,
   CarpoolRide,
@@ -15,6 +16,7 @@ import {
   GeocodedLocation,
   HistoryTrip,
   PayoutResponse,
+  PassengerCarpoolBooking,
   RegisterUserRequest,
   RideResponse,
   RideChatMessage,
@@ -293,6 +295,22 @@ export const fetchDriverCarpools = async (): Promise<DriverCarpool[]> => {
           typeof rawBooking.passenger_name === 'string'
             ? rawBooking.passenger_name
             : 'Passenger',
+        passengerPhone:
+          typeof rawBooking.passenger_phone === 'string'
+            ? rawBooking.passenger_phone
+            : null,
+        passengerAvatar:
+          typeof rawBooking.passenger_avatar === 'string'
+            ? rawBooking.passenger_avatar
+            : null,
+        passengerRating:
+          typeof rawBooking.passenger_rating === 'number'
+            ? rawBooking.passenger_rating
+            : null,
+        passengerTotalRides:
+          typeof rawBooking.passenger_total_rides === 'number'
+            ? rawBooking.passenger_total_rides
+            : null,
         seatsBooked: requiredNumber(rawBooking, 'seats_booked'),
         totalPrice: requiredNumber(rawBooking, 'total_price'),
         bookingStatus: requiredString(rawBooking, 'booking_status'),
@@ -306,6 +324,83 @@ export const fetchDriverCarpools = async (): Promise<DriverCarpool[]> => {
     };
   });
 };
+
+export const fetchPassengerCarpoolBookings = async (): Promise<PassengerCarpoolBooking[]> => {
+  const list = await safeCall(() => api.get<unknown[]>('/carpools/bookings/mine'));
+  if (!Array.isArray(list)) {
+    throw new Error('The server returned an invalid passenger carpool booking list.');
+  }
+  return list.map((item) => {
+    if (!isRecord(item) || !isRecord(item.ride)) {
+      throw new Error('The server returned an invalid passenger carpool booking.');
+    }
+    return {
+      id: requiredString(item, 'id'),
+      carpoolRideId: requiredString(item, 'carpool_ride_id'),
+      passengerId: requiredString(item, 'passenger_id'),
+      seatsBooked: requiredNumber(item, 'seats_booked'),
+      totalPrice: requiredNumber(item, 'total_price'),
+      bookingStatus: requiredString(item, 'booking_status'),
+      createdAt: requiredString(item, 'created_at'),
+      driverPhone: typeof item.driver_phone === 'string' ? item.driver_phone : null,
+      ride: {
+        ...normalizeCarpool(item.ride),
+        status: requiredString(item.ride, 'status'),
+      },
+    };
+  });
+};
+
+export const fetchCarpoolNotifications = async (): Promise<CarpoolNotification[]> => {
+  const list = await safeCall(() => api.get<unknown[]>('/carpools/notifications'));
+  if (!Array.isArray(list)) {
+    throw new Error('The server returned an invalid carpool notification list.');
+  }
+  return list.map((item) => {
+    if (
+      !isRecord(item) ||
+      typeof item.id !== 'string' ||
+      typeof item.title !== 'string' ||
+      typeof item.message !== 'string' ||
+      typeof item.type !== 'string' ||
+      typeof item.is_read !== 'boolean' ||
+      typeof item.created_at !== 'string'
+    ) {
+      throw new Error('The server returned an invalid carpool notification.');
+    }
+    return {
+      id: item.id,
+      title: item.title,
+      message: item.message,
+      type: item.type,
+      is_read: item.is_read,
+      created_at: item.created_at,
+    };
+  });
+};
+
+export const markCarpoolNotificationRead = async (notificationId: string): Promise<void> =>
+  safeCall(() =>
+    api.post(`/carpools/notifications/${encodeURIComponent(notificationId)}/read`)
+  );
+
+export const fetchCarpoolMessages = async (bookingId: string): Promise<RideChatMessage[]> =>
+  safeCall(() =>
+    api.get<RideChatMessage[]>(
+      `/carpools/bookings/${encodeURIComponent(bookingId)}/messages`
+    )
+  );
+
+export const sendCarpoolMessage = async (
+  bookingId: string,
+  messageText: string
+): Promise<RideChatMessage> =>
+  safeCall(() =>
+    api.post<RideChatMessage>(
+      `/carpools/bookings/${encodeURIComponent(bookingId)}/messages`,
+      { message_text: messageText }
+    )
+  );
 
 export const publishCarpoolRide = async (payload: {
   origin_city: string;
@@ -334,6 +429,37 @@ export const geocodeAddress = async (address: string): Promise<GeocodedLocation>
   safeCall(() =>
     api.post<GeocodedLocation>('/locations/geocode', { address }, { timeout: 12000 })
   );
+
+export const searchLocationSuggestions = async (
+  query: string
+): Promise<GeocodedLocation[]> => {
+  const response = await safeCall(() =>
+    api.get<unknown[]>('/locations/autocomplete', {
+      params: { q: query, limit: 6 },
+      timeout: 10000,
+    })
+  );
+  if (!Array.isArray(response)) {
+    throw new Error('The server returned an invalid location suggestion list.');
+  }
+  return response.map((item) => {
+    if (
+      !isRecord(item) ||
+      typeof item.address !== 'string' ||
+      typeof item.lat !== 'number' ||
+      typeof item.lng !== 'number'
+    ) {
+      throw new Error('The server returned an invalid location suggestion.');
+    }
+    return {
+      address: item.address,
+      lat: item.lat,
+      lng: item.lng,
+      city: typeof item.city === 'string' ? item.city : null,
+      postal_code: typeof item.postal_code === 'string' ? item.postal_code : null,
+    };
+  });
+};
 
 export const requestRide = async (payload: {
   pickup_address: string;
@@ -405,5 +531,7 @@ export const sendRideMessage = async (
     })
   );
 
-export const cancelRideApi = async (rideId: string) =>
-  safeCall(() => api.post(`/rides/${rideId}/cancel`));
+export const cancelRideApi = async (rideId: string, reason: string) =>
+  safeCall(() =>
+    api.post(`/rides/${encodeURIComponent(rideId)}/cancel`, { reason })
+  );

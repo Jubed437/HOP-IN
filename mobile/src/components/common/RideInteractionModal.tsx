@@ -7,18 +7,21 @@ import {
   Linking,
   Modal,
   Platform,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
-import { ArrowLeft, MessageCircle, Phone, Send, X } from 'lucide-react-native';
+import { AlertCircle, ArrowLeft, MessageCircle, Phone, Send, X } from 'lucide-react-native';
 import { Button } from '../ui/Button';
 import { useAuthStore } from '../../stores/useAuthStore';
 import {
+  fetchCarpoolMessages,
   fetchRideMessages,
   openAuthenticatedWebSocket,
+  sendCarpoolMessage,
   sendRideMessage,
 } from '../../services/api';
 import { RideChatMessage, RideCounterpart } from '../../types';
@@ -39,20 +42,24 @@ interface RideInteractionModalProps {
   visible: boolean;
   rideId: string;
   role: 'passenger' | 'driver';
+  contextType?: 'ride' | 'carpool';
   counterpart: RideCounterpart | null | undefined;
   pickupAddress: string;
   dropoffAddress: string;
   onClose: () => void;
+  onRequestCancel?: () => void;
 }
 
 export const RideInteractionModal: React.FC<RideInteractionModalProps> = ({
   visible,
   rideId,
   role,
+  contextType = 'ride',
   counterpart,
   pickupAddress,
   dropoffAddress,
   onClose,
+  onRequestCancel,
 }) => {
   const { user } = useAuthStore();
   const [chatOpen, setChatOpen] = React.useState(false);
@@ -95,7 +102,10 @@ export const RideInteractionModal: React.FC<RideInteractionModalProps> = ({
       const requestId = ++latestMessageRequest;
       const requestVersion = liveMessageVersion.current;
       try {
-        const latest = await fetchRideMessages(rideId);
+        const latest =
+          contextType === 'carpool'
+            ? await fetchCarpoolMessages(rideId)
+            : await fetchRideMessages(rideId);
         if (active && requestId === latestMessageRequest) {
           const merged = new Map(latest.map((message) => [message.id, message]));
           for (const [id, update] of liveMessages.current) {
@@ -124,7 +134,11 @@ export const RideInteractionModal: React.FC<RideInteractionModalProps> = ({
     const connect = () => {
       if (!active) return;
       try {
-        socket = openAuthenticatedWebSocket(`/ws/rides/${encodeURIComponent(rideId)}`);
+        const chatPath =
+          contextType === 'carpool'
+            ? `/ws/carpools/bookings/${encodeURIComponent(rideId)}`
+            : `/ws/rides/${encodeURIComponent(rideId)}`;
+        socket = openAuthenticatedWebSocket(chatPath);
       } catch (error: unknown) {
         reconnecting = true;
         setChatError(error instanceof Error ? error.message : 'Unable to connect to ride chat.');
@@ -170,7 +184,7 @@ export const RideInteractionModal: React.FC<RideInteractionModalProps> = ({
       clearTimeout(reconnectTimer);
       socket?.close();
     };
-  }, [appendMessage, chatOpen, rideId, visible]);
+  }, [appendMessage, chatOpen, contextType, rideId, visible]);
 
   React.useEffect(() => {
     if (messages.length) {
@@ -184,7 +198,10 @@ export const RideInteractionModal: React.FC<RideInteractionModalProps> = ({
     setSending(true);
     setChatError(null);
     try {
-      const sent = await sendRideMessage(rideId, messageText);
+      const sent =
+        contextType === 'carpool'
+          ? await sendCarpoolMessage(rideId, messageText)
+          : await sendRideMessage(rideId, messageText);
       appendMessage(sent);
       setDraft('');
     } catch (error: unknown) {
@@ -249,7 +266,11 @@ export const RideInteractionModal: React.FC<RideInteractionModalProps> = ({
                 <View style={styles.headerSpacer} />
               )}
               <Text style={styles.headerTitle}>
-                {chatOpen ? counterpart?.name || 'Ride chat' : 'Ride confirmed'}
+                {chatOpen
+                  ? counterpart?.name || 'Ride chat'
+                  : contextType === 'carpool'
+                    ? 'Intercity booking'
+                    : 'Ride confirmed'}
               </Text>
               <TouchableOpacity
                 accessibilityRole="button"
@@ -335,12 +356,21 @@ export const RideInteractionModal: React.FC<RideInteractionModalProps> = ({
                 </View>
               </>
             ) : (
-              <>
+              <ScrollView
+                style={styles.confirmationScroller}
+                contentContainerStyle={styles.confirmationContent}
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+              >
                 <View style={styles.confirmedBanner}>
                   <Text style={styles.confirmedText}>
-                    {role === 'passenger'
-                      ? 'A driver accepted your ride'
-                      : 'You accepted this passenger ride'}
+                    {contextType === 'carpool'
+                      ? role === 'passenger'
+                        ? 'Your intercity seats are confirmed'
+                        : 'Passenger seats are confirmed'
+                      : role === 'passenger'
+                        ? 'A driver accepted your ride'
+                        : 'You accepted this passenger ride'}
                   </Text>
                 </View>
                 <View style={styles.profile}>
@@ -381,8 +411,13 @@ export const RideInteractionModal: React.FC<RideInteractionModalProps> = ({
                     size="md"
                     disabled={!counterpart?.phone}
                     onPress={callCounterpart}
-                    leftIcon={<Phone size={16} color={COLORS.brand.navy} />}
+                    leftIcon={
+                      <View style={styles.actionIcon}>
+                        <Phone size={18} color={COLORS.brand.navy} />
+                      </View>
+                    }
                     style={styles.actionButton}
+                    textStyle={styles.actionButtonText}
                   >
                     Call
                   </Button>
@@ -390,13 +425,30 @@ export const RideInteractionModal: React.FC<RideInteractionModalProps> = ({
                     variant="primary"
                     size="md"
                     onPress={openChat}
-                    leftIcon={<MessageCircle size={16} color={COLORS.white} />}
+                    leftIcon={
+                      <View style={styles.actionIcon}>
+                        <MessageCircle size={18} color={COLORS.white} />
+                      </View>
+                    }
                     style={styles.actionButton}
+                    textStyle={styles.actionButtonText}
                   >
                     Message
                   </Button>
                 </View>
-              </>
+                {role === 'passenger' && onRequestCancel ? (
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    fullWidth
+                    leftIcon={<AlertCircle size={16} color={COLORS.white} />}
+                    style={styles.cancelRideButton}
+                    onPress={onRequestCancel}
+                  >
+                    Cancel ride
+                  </Button>
+                ) : null}
+              </ScrollView>
             )}
           </View>
         </KeyboardAvoidingView>
@@ -415,12 +467,12 @@ const styles = StyleSheet.create({
   sheet: {
     width: '100%',
     maxWidth: 560,
-    maxHeight: '92%',
+    maxHeight: '96%',
     backgroundColor: COLORS.white,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
-    padding: 20,
-    paddingBottom: 28,
+    padding: 18,
+    paddingBottom: 32,
     ...SHADOWS.premium,
   },
   header: {
@@ -466,8 +518,13 @@ const styles = StyleSheet.create({
   routeLabel: { color: COLORS.brand.greenDark, fontSize: 10, fontWeight: '800', letterSpacing: 0.7 },
   dropoffLabel: { color: COLORS.brand.yellowDark, marginTop: 9 },
   routeText: { color: COLORS.slate[800], fontSize: 13, fontWeight: '600', marginTop: 3 },
+  confirmationScroller: { flexShrink: 1 },
+  confirmationContent: { paddingBottom: 4 },
   contactActions: { flexDirection: 'row', gap: 10, marginTop: 16 },
-  actionButton: { flex: 1 },
+  actionButton: { flex: 1, minWidth: 0, minHeight: 48, paddingHorizontal: 8 },
+  actionIcon: { flexShrink: 0, alignItems: 'center', justifyContent: 'center' },
+  actionButtonText: { flexShrink: 1, textAlign: 'center' },
+  cancelRideButton: { marginTop: 12 },
   errorText: { color: COLORS.semantic.destructiveDark, fontSize: 12, marginTop: 8 },
   chatRoute: { paddingVertical: 8, borderBottomWidth: 1, borderColor: COLORS.slate[200] },
   chatRouteLabel: { color: COLORS.brand.greenDark, fontSize: 9, fontWeight: '800' },
