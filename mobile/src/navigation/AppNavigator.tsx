@@ -1,4 +1,5 @@
 import React from 'react';
+import { ActivityIndicator, View } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator, BottomTabBarProps } from '@react-navigation/bottom-tabs';
@@ -31,6 +32,7 @@ import { OfferRideScreen } from '../screens/driver/OfferRideScreen';
 import { EarningsScreen } from '../screens/driver/EarningsScreen';
 import { AdminDashboardScreen } from '../screens/admin/AdminDashboardScreen';
 import { useTranslation } from '../i18n/translations';
+import { useAuthStore } from '../stores/useAuthStore';
 import { COLORS } from '../theme/tokens';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -181,10 +183,36 @@ const DriverTabs: React.FC = () => {
 };
 
 export const AppNavigator: React.FC = () => {
+  const { hasHydrated, isAuthenticated, role, token } = useAuthStore();
+
+  if (!hasHydrated) {
+    return (
+      <View
+        style={{
+          flex: 1,
+          backgroundColor: '#12141A',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <ActivityIndicator size="large" color={COLORS.brand.yellow} />
+      </View>
+    );
+  }
+
+  const initialRouteName: keyof RootStackParamList =
+    isAuthenticated && token
+      ? role === 'driver'
+        ? 'DriverTabs'
+        : role === 'admin'
+          ? 'AdminDashboard'
+          : 'PassengerTabs'
+      : 'Landing';
+
   return (
     <NavigationContainer>
       <Stack.Navigator
-        initialRouteName="Landing"
+        initialRouteName={initialRouteName}
         screenOptions={{
           headerShown: false,
           animation: 'slide_from_right',

@@ -10,11 +10,13 @@ import {
   DriverCarpool,
   DriverCarpoolBooking,
   CarpoolRide,
+  DirectionsRoute,
   DriverEarningsSummary,
   DriverRideBoard,
   FareEstimate,
   GeocodedLocation,
   HistoryTrip,
+  LatLng,
   PayoutResponse,
   PassengerCarpoolBooking,
   RegisterUserRequest,
@@ -431,11 +433,17 @@ export const geocodeAddress = async (address: string): Promise<GeocodedLocation>
   );
 
 export const searchLocationSuggestions = async (
-  query: string
+  query: string,
+  near?: LatLng | null
 ): Promise<GeocodedLocation[]> => {
+  const params: Record<string, string | number> = { q: query, limit: 6 };
+  if (near && Number.isFinite(near.lat) && Number.isFinite(near.lng)) {
+    params.lat = near.lat;
+    params.lng = near.lng;
+  }
   const response = await safeCall(() =>
     api.get<unknown[]>('/locations/autocomplete', {
-      params: { q: query, limit: 6 },
+      params,
       timeout: 10000,
     })
   );
@@ -460,6 +468,30 @@ export const searchLocationSuggestions = async (
     };
   });
 };
+
+export const reverseGeocodeLocation = async (
+  lat: number,
+  lng: number
+): Promise<GeocodedLocation> =>
+  safeCall(() =>
+    api.get<GeocodedLocation>('/locations/reverse', {
+      params: { lat, lng },
+      timeout: 10000,
+    })
+  );
+
+export const fetchDirections = async (
+  origin: LatLng,
+  destination: LatLng,
+  mode: 'driving' | 'bike' | 'auto' = 'driving'
+): Promise<DirectionsRoute> =>
+  safeCall(() =>
+    api.post<DirectionsRoute>(
+      '/locations/directions',
+      { origin, destination, mode },
+      { timeout: 12000 }
+    )
+  );
 
 export const requestRide = async (payload: {
   pickup_address: string;

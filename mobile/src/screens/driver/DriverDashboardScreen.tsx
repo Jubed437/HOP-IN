@@ -32,6 +32,7 @@ import {
   collectRidePayment,
   completeDriverRide,
   declineRide,
+  fetchDirections,
   fetchDriverEarnings,
   fetchPassengerStartPin,
   fetchDriverRideBoard,
@@ -41,8 +42,15 @@ import {
   updateDriverDuty,
 } from '../../services/api';
 import { useAuthStore } from '../../stores/useAuthStore';
-import { DriverEarningsSummary, DriverRideBoard, RideOffer, RideResponse } from '../../types';
+import {
+  DirectionsRoute,
+  DriverEarningsSummary,
+  DriverRideBoard,
+  RideOffer,
+  RideResponse,
+} from '../../types';
 import { formatCurrency } from '../../utils/formatters';
+import { formatStepDistance } from '../../utils/liveLocation';
 import { playRideNotificationSound } from '../../utils/rideNotificationSound';
 import { COLORS, RADIUS } from '../../theme/tokens';
 
@@ -127,6 +135,7 @@ export const DriverDashboardScreen: React.FC = () => {
   const [paymentCollected, setPaymentCollected] = React.useState(false);
   const [selectedRating, setSelectedRating] = React.useState(5);
   const [completionError, setCompletionError] = React.useState<string | null>(null);
+  const [activeDirections, setActiveDirections] = React.useState<DirectionsRoute | null>(null);
   const soundedOfferIds = React.useRef(new Set<string>());
   const offerDeadlines = React.useRef(new Map<string, number>());
   const expiringOfferIds = React.useRef(new Set<string>());
@@ -139,6 +148,65 @@ export const DriverDashboardScreen: React.FC = () => {
   );
   const driverOnline = earnings?.is_online;
   const driverLocation = rideBoard.driver_location ?? null;
+  const activeRide = rideBoard.active_ride;
+
+  React.useEffect(() => {
+    if (!activeRide) {
+      setActiveDirections(null);
+      return undefined;
+    }
+
+    const pickupCoords =
+      typeof activeRide.pickup_lat === 'number' && typeof activeRide.pickup_lng === 'number'
+        ? { lat: activeRide.pickup_lat, lng: activeRide.pickup_lng }
+        : null;
+    const dropoffCoords =
+      typeof activeRide.dropoff_lat === 'number' && typeof activeRide.dropoff_lng === 'number'
+        ? { lat: activeRide.dropoff_lat, lng: activeRide.dropoff_lng }
+        : null;
+
+    const origin =
+      activeRide.status === 'in_progress'
+        ? driverLocation ?? pickupCoords
+        : driverLocation;
+    const destination =
+      activeRide.status === 'in_progress' ? dropoffCoords : pickupCoords;
+
+    if (!origin || !destination) {
+      setActiveDirections(null);
+      return undefined;
+    }
+
+    let active = true;
+    const mode =
+      activeRide.vehicle_type === 'bike'
+        ? 'bike'
+        : activeRide.vehicle_type === 'auto'
+          ? 'auto'
+          : 'driving';
+
+    void fetchDirections(origin, destination, mode)
+      .then((route) => {
+        if (active) setActiveDirections(route);
+      })
+      .catch(() => {
+        if (active) setActiveDirections(null);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [
+    activeRide?.dropoff_lat,
+    activeRide?.dropoff_lng,
+    activeRide?.id,
+    activeRide?.pickup_lat,
+    activeRide?.pickup_lng,
+    activeRide?.status,
+    activeRide?.vehicle_type,
+    driverLocation?.lat,
+    driverLocation?.lng,
+  ]);
   const dutyStatusError = locationError ?? dutyError;
   const sortedOffers = React.useMemo(
     () =>
@@ -551,7 +619,6 @@ export const DriverDashboardScreen: React.FC = () => {
     }
   }, [rideActionLoading, rideBoard.offers]);
 
-  const activeRide = rideBoard.active_ride;
   hasActiveRide.current = Boolean(activeRide);
   activeRideIdRef.current = activeRide?.id ?? null;
   const canCancelActiveRide =
@@ -962,16 +1029,44 @@ export const DriverDashboardScreen: React.FC = () => {
                 destination={activeRide.status === 'in_progress'
                   ? 'dropoff'
                   : activeRide.status === 'driver_arrived' ? 'waiting' : 'pickup'}
-                distanceLabel={activeRide.status === 'in_progress'
-                  ? `${activeRide.distance_km.toFixed(1)} km`
-                  : activeRide.status === 'driver_arrived' ? 'At pickup' : '400 m'}
-                durationLabel={activeRide.status === 'in_progress'
-                  ? '11 mins'
-                  : activeRide.status === 'driver_arrived'
+                distanceLabel={
+                  activeDirections
+                    ? `${activeDirections.distance_km.toFixed(1)} km`
+                    : activeRide.status === 'in_progress'
+                      ? `${activeRide.distance_km.toFixed(1)} km`
+                      : activeRide.status === 'driver_arrived' ? 'At pickup' : 'En route'
+                }
+                durationLabel={
+                  activeRide.status === 'driver_arrived'
                     ? `Waiting ${formatElapsed(waitingSeconds)}`
-                    : '2 mins'}
+                    : activeDirections
+                      ? `${activeDirections.duration_min} mins`
+                      : `${activeRide.duration_mins} mins`
+                }
                 isLive={driverOnline === true}
+                driverLocation={driverLocation}
+                pickup={
+                  typeof activeRide.pickup_lat === 'number' && typeof activeRide.pickup_lng === 'number'
+                    ? { lat: activeRide.pickup_lat, lng: activeRide.pickup_lng }
+                    : null
+                }
+                dropoff={
+                  typeof activeRide.dropoff_lat === 'number' && typeof activeRide.dropoff_lng === 'number'
+                    ? { lat: activeRide.dropoff_lat, lng: activeRide.dropoff_lng }
+                    : null
+                }
+                polyline={activeDirections?.polyline ?? null}
+                vehicleType={activeRide.vehicle_type}
               />
+              {activeDirections?.steps?.length ? (
+                <View style={styles.navBanner}>
+                  <Text style={styles.navBannerLabel}>NEXT TURN</Text>
+                  <Text style={styles.navBannerText} numberOfLines={1}>
+                    {activeDirections.steps[0].instruction} ·{' '}
+                    {formatStepDistance(activeDirections.steps[0].distance_m)}
+                  </Text>
+                </View>
+              ) : null}
               {activeRide.status === 'accepted' && activeRide.counterpart ? (
                 <View style={styles.riderSummary}>
                   <Text style={styles.riderName}>{activeRide.counterpart.name}</Text>
@@ -1408,4 +1503,27 @@ const styles = StyleSheet.create({
   ratingRow: { flexDirection: 'row', justifyContent: 'center', gap: 10, paddingVertical: 5 },
   ratingStar: { color: COLORS.slate[600], fontSize: 34 },
   ratingStarSelected: { color: COLORS.brand.yellow },
+  navBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: COLORS.slate[900],
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: '#334155',
+  },
+  navBannerLabel: {
+    color: COLORS.brand.yellow,
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 0.7,
+  },
+  navBannerText: {
+    flex: 1,
+    color: COLORS.white,
+    fontSize: 12,
+    fontWeight: '700',
+  },
 });

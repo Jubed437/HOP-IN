@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  ActivityIndicator,
   Modal,
   ScrollView,
   StyleSheet,
@@ -16,15 +17,25 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  LocateFixed,
+  MapPin,
   ArrowUpDown,
 } from 'lucide-react-native';
 import { RootStackParamList } from '../../navigation/types';
 import { HeaderBar } from '../../components/common/HeaderBar';
+import { LiveRouteMap } from '../../components/common/LiveRouteMap';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { Input } from '../../components/ui/Input';
-import { publishCarpoolRide } from '../../services/api';
+import {
+  fetchDirections,
+  publishCarpoolRide,
+  reverseGeocodeLocation,
+  searchLocationSuggestions,
+} from '../../services/api';
 import { useAuthStore } from '../../stores/useAuthStore';
+import { DirectionsRoute, GeocodedLocation, LatLng } from '../../types';
+import { getCurrentGpsPosition } from '../../utils/liveLocation';
 import { swapRoute as swapRouteValues } from '../../utils/routeSwap';
 import { COLORS, RADIUS } from '../../theme/tokens';
 
@@ -72,6 +83,113 @@ export const OfferRideScreen: React.FC = () => {
   const [seats, setSeats] = React.useState('');
   const [price, setPrice] = React.useState('');
   const [instantBooking, setInstantBooking] = React.useState(true);
+  const [originCoords, setOriginCoords] = React.useState<LatLng | null>(null);
+  const [destCoords, setDestCoords] = React.useState<LatLng | null>(null);
+  const [userLocation, setUserLocation] = React.useState<LatLng | null>(null);
+  const [detectingGps, setDetectingGps] = React.useState(false);
+  const [directions, setDirections] = React.useState<DirectionsRoute | null>(null);
+  const [activeHubField, setActiveHubField] = React.useState<'origin' | 'dest' | null>(null);
+  const [hubSuggestions, setHubSuggestions] = React.useState<GeocodedLocation[]>([]);
+  const [hubSuggestionsLoading, setHubSuggestionsLoading] = React.useState(false);
+  const suggestionReqId = React.useRef(0);
+
+  React.useEffect(() => {
+    let active = true;
+    void getCurrentGpsPosition()
+      .then((res) => {
+        if (active) setUserLocation(res.coords);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const activeHubQuery =
+    activeHubField === 'origin'
+      ? originAddress
+      : activeHubField === 'dest'
+        ? destAddress
+        : '';
+
+  React.useEffect(() => {
+    const q = activeHubQuery.trim();
+    if (!activeHubField || q.length < 2) {
+      setHubSuggestions([]);
+      setHubSuggestionsLoading(false);
+      return undefined;
+    }
+    const reqId = ++suggestionReqId.current;
+    setHubSuggestionsLoading(true);
+    const timer = setTimeout(() => {
+      void searchLocationSuggestions(q, userLocation)
+        .then((results) => {
+          if (suggestionReqId.current === reqId) setHubSuggestions(results);
+        })
+        .catch(() => {
+          if (suggestionReqId.current === reqId) setHubSuggestions([]);
+        })
+        .finally(() => {
+          if (suggestionReqId.current === reqId) setHubSuggestionsLoading(false);
+        });
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [activeHubField, activeHubQuery, userLocation]);
+
+  React.useEffect(() => {
+    if (!originCoords || !destCoords) {
+      setDirections(null);
+      return undefined;
+    }
+    let active = true;
+    void fetchDirections(originCoords, destCoords, 'driving')
+      .then((route) => {
+        if (active) setDirections(route);
+      })
+      .catch(() => {
+        if (active) setDirections(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [destCoords, originCoords]);
+
+  const selectHubSuggestion = (field: 'origin' | 'dest', item: GeocodedLocation) => {
+    if (field === 'origin') {
+      setOriginAddress(item.address);
+      if (item.city) setOriginCity(item.city);
+      setOriginCoords({ lat: item.lat, lng: item.lng });
+    } else {
+      setDestAddress(item.address);
+      if (item.city) setDestCity(item.city);
+      setDestCoords({ lat: item.lat, lng: item.lng });
+    }
+    setActiveHubField(null);
+    setHubSuggestions([]);
+    setFormError(null);
+  };
+
+  const handleUseCurrentOrigin = async () => {
+    setDetectingGps(true);
+    setFormError(null);
+    try {
+      const { coords } = await getCurrentGpsPosition();
+      setUserLocation(coords);
+      setOriginCoords(coords);
+      try {
+        const resolved = await reverseGeocodeLocation(coords.lat, coords.lng);
+        setOriginAddress(resolved.address);
+        if (resolved.city) setOriginCity(resolved.city);
+      } catch {
+        setOriginAddress(`Current Location (${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)})`);
+      }
+      setActiveHubField(null);
+    } catch (error: unknown) {
+      setFormError(error instanceof Error ? error.message : 'Unable to detect your GPS location.');
+    } finally {
+      setDetectingGps(false);
+    }
+  };
 
   const swapRoute = () => {
     const [nextOriginCity, nextDestCity] = swapRouteValues(originCity, destCity);
@@ -80,6 +198,8 @@ export const OfferRideScreen: React.FC = () => {
     setDestCity(nextDestCity);
     setOriginAddress(nextOriginAddress);
     setDestAddress(nextDestAddress);
+    setOriginCoords(destCoords);
+    setDestCoords(originCoords);
     setFormError(null);
   };
 
@@ -209,10 +329,51 @@ export const OfferRideScreen: React.FC = () => {
                     theme="dark"
                     label="Pickup Hub"
                     value={originAddress}
-                    onChangeText={setOriginAddress}
+                    onFocus={() => setActiveHubField('origin')}
+                    onChangeText={(value) => {
+                      setOriginAddress(value);
+                      setOriginCoords(null);
+                      setActiveHubField('origin');
+                    }}
                   />
                 </View>
               </View>
+              <TouchableOpacity
+                accessibilityRole="button"
+                onPress={() => void handleUseCurrentOrigin()}
+                disabled={detectingGps}
+                style={styles.gpsOriginButton}
+              >
+                {detectingGps ? (
+                  <ActivityIndicator size="small" color={COLORS.brand.yellow} />
+                ) : (
+                  <LocateFixed size={14} color={COLORS.brand.yellow} />
+                )}
+                <Text style={styles.gpsOriginText}>Use current GPS location for pickup</Text>
+              </TouchableOpacity>
+
+              {activeHubField === 'origin' && activeHubQuery.trim().length >= 2 ? (
+                <View style={styles.suggestionsPanel}>
+                  {hubSuggestionsLoading ? (
+                    <Text style={styles.suggestionEmpty}>Searching nearby hubs...</Text>
+                  ) : hubSuggestions.length ? (
+                    hubSuggestions.map((item, idx) => (
+                      <TouchableOpacity
+                        key={`${item.lat}-${item.lng}-${idx}`}
+                        onPress={() => selectHubSuggestion('origin', item)}
+                        style={styles.suggestionRow}
+                      >
+                        <MapPin size={14} color={COLORS.brand.yellow} />
+                        <Text numberOfLines={1} style={styles.suggestionText}>
+                          {item.address}
+                        </Text>
+                      </TouchableOpacity>
+                    ))
+                  ) : (
+                    <Text style={styles.suggestionEmpty}>No matching pickup hubs found.</Text>
+                  )}
+                </View>
+              ) : null}
 
               <TouchableOpacity
                 accessibilityRole="button"
@@ -238,10 +399,55 @@ export const OfferRideScreen: React.FC = () => {
                     theme="dark"
                     label="Drop Hub"
                     value={destAddress}
-                    onChangeText={setDestAddress}
+                    onFocus={() => setActiveHubField('dest')}
+                    onChangeText={(value) => {
+                      setDestAddress(value);
+                      setDestCoords(null);
+                      setActiveHubField('dest');
+                    }}
                   />
                 </View>
               </View>
+
+              {activeHubField === 'dest' && activeHubQuery.trim().length >= 2 ? (
+                <View style={styles.suggestionsPanel}>
+                  {hubSuggestionsLoading ? (
+                    <Text style={styles.suggestionEmpty}>Searching nearby hubs...</Text>
+                  ) : hubSuggestions.length ? (
+                    hubSuggestions.map((item, idx) => (
+                      <TouchableOpacity
+                        key={`${item.lat}-${item.lng}-${idx}`}
+                        onPress={() => selectHubSuggestion('dest', item)}
+                        style={styles.suggestionRow}
+                      >
+                        <MapPin size={14} color={COLORS.brand.yellow} />
+                        <Text numberOfLines={1} style={styles.suggestionText}>
+                          {item.address}
+                        </Text>
+                      </TouchableOpacity>
+                    ))
+                  ) : (
+                    <Text style={styles.suggestionEmpty}>No matching drop hubs found.</Text>
+                  )}
+                </View>
+              ) : null}
+
+              {(originCoords || destCoords || userLocation) ? (
+                <View style={styles.routeMapPreview}>
+                  <LiveRouteMap
+                    height={190}
+                    pickup={originCoords}
+                    dropoff={destCoords}
+                    userLocation={userLocation}
+                    polyline={directions?.polyline ?? null}
+                  />
+                  {directions ? (
+                    <Text style={styles.routePreviewMeta}>
+                      Live road route: {directions.distance_km.toFixed(1)} km · ~{directions.duration_min} mins
+                    </Text>
+                  ) : null}
+                </View>
+              ) : null}
 
               <View style={styles.row}>
                 <View style={{ flex: 1 }}>
@@ -523,4 +729,53 @@ const styles = StyleSheet.create({
   calendarDay: { color: COLORS.slate[800], fontSize: 14, fontWeight: '600' },
   calendarDaySelected: { color: COLORS.white, fontWeight: '800' },
   calendarDayDisabled: { color: COLORS.slate[400] },
+  gpsOriginButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    alignSelf: 'flex-start',
+    paddingVertical: 4,
+  },
+  gpsOriginText: {
+    color: COLORS.brand.yellow,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  suggestionsPanel: {
+    backgroundColor: COLORS.slate[900],
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderColor: COLORS.slate[700],
+    overflow: 'hidden',
+  },
+  suggestionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.slate[800],
+  },
+  suggestionText: {
+    flex: 1,
+    color: COLORS.white,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  suggestionEmpty: {
+    color: COLORS.slate[400],
+    fontSize: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  routeMapPreview: {
+    gap: 6,
+  },
+  routePreviewMeta: {
+    color: COLORS.brand.yellow,
+    fontSize: 12,
+    fontWeight: '700',
+    textAlign: 'right',
+  },
 });

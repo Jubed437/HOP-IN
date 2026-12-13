@@ -1,6 +1,8 @@
 import React from 'react';
 import {
   ActivityIndicator,
+  Animated,
+  Easing,
   Keyboard,
   Platform,
   ScrollView,
@@ -14,76 +16,41 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import Svg, { Circle, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
 import {
   ArrowLeft,
   ArrowLeftRight,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  LocateFixed,
   MapPin,
   Navigation,
+  Route,
 } from 'lucide-react-native';
 import { RootStackParamList } from '../../navigation/types';
 import { Button } from '../../components/ui/Button';
+import { LiveRouteMap } from '../../components/common/LiveRouteMap';
 import { RideCancellationModal } from '../../components/common/RideCancellationModal';
 import { RideInteractionModal } from '../../components/common/RideInteractionModal';
 import {
   estimateFare,
+  fetchDirections,
   fetchRide,
   fetchPassengerStartPin,
   geocodeAddress,
   openAuthenticatedWebSocket,
+  reverseGeocodeLocation,
   searchLocationSuggestions,
   setAuthToken,
 } from '../../services/api';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useRideStore } from '../../stores/useRideStore';
-import { FareEstimate, GeocodedLocation } from '../../types';
+import { DirectionsRoute, FareEstimate, GeocodedLocation, LatLng } from '../../types';
 import { formatCurrency } from '../../utils/formatters';
+import { formatStepDistance, getCurrentGpsPosition } from '../../utils/liveLocation';
 import { swapRoute } from '../../utils/routeSwap';
 import { playRideNotificationSound } from '../../utils/rideNotificationSound';
 import { COLORS, RADIUS, SHADOWS } from '../../theme/tokens';
-
-const getRoutePreview = (
-  pickup: { lat?: number; lng?: number } | null,
-  dropoff: { lat?: number; lng?: number } | null
-) => {
-  if (
-    typeof pickup?.lat !== 'number' ||
-    typeof pickup.lng !== 'number' ||
-    typeof dropoff?.lat !== 'number' ||
-    typeof dropoff.lng !== 'number' ||
-    !Number.isFinite(pickup.lat) ||
-    !Number.isFinite(pickup.lng) ||
-    !Number.isFinite(dropoff.lat) ||
-    !Number.isFinite(dropoff.lng)
-  ) {
-    return null;
-  }
-
-  const meanLatitude = ((pickup.lat + dropoff.lat) / 2) * (Math.PI / 180);
-  const deltaX = (dropoff.lng - pickup.lng) * 111.32 * Math.cos(meanLatitude);
-  const deltaY = (dropoff.lat - pickup.lat) * 111.32;
-  const routeLength = Math.hypot(deltaX, deltaY);
-  if (routeLength < 0.01) return null;
-
-  const maxAxis = Math.max(Math.abs(deltaX), Math.abs(deltaY));
-  const scale = Math.min(260 / maxAxis, 170 / routeLength);
-  const startX = 200 - (deltaX * scale) / 2;
-  const startY = 185 + (deltaY * scale) / 2;
-  const endX = 200 + (deltaX * scale) / 2;
-  const endY = 185 - (deltaY * scale) / 2;
-  const bend = 24;
-  const controlX = (startX + endX) / 2 - ((endY - startY) / routeLength) * bend;
-  const controlY = (startY + endY) / 2 + ((endX - startX) / routeLength) * bend;
-
-  return {
-    startX,
-    startY,
-    endX,
-    endY,
-    path: `M ${startX} ${startY} Q ${controlX} ${controlY} ${endX} ${endY}`,
-  };
-};
 
 type NavProp = NativeStackNavigationProp<RootStackParamList>;
 
@@ -127,8 +94,83 @@ export const BookRideScreen: React.FC = () => {
   const [locationSuggestions, setLocationSuggestions] = React.useState<GeocodedLocation[]>([]);
   const [suggestionsLoading, setSuggestionsLoading] = React.useState(false);
   const [suggestionsError, setSuggestionsError] = React.useState<string | null>(null);
+  const [userLocation, setUserLocation] = React.useState<LatLng | null>(null);
+  const [detectingGps, setDetectingGps] = React.useState(false);
+  const [driverLiveLocation, setDriverLiveLocation] = React.useState<LatLng | null>(null);
+  const [directions, setDirections] = React.useState<DirectionsRoute | null>(null);
+  const [directionsOpen, setDirectionsOpen] = React.useState(false);
+  const [tripDetailsOpen, setTripDetailsOpen] = React.useState(false);
+  const [progressTrackWidth, setProgressTrackWidth] = React.useState(260);
+  const progressAnim = React.useRef(new Animated.Value(0)).current;
+  const hasEditedPickupRef = React.useRef(false);
   const suggestionRequestId = React.useRef(0);
   const playedConfirmationRideId = React.useRef<string | null>(null);
+
+  React.useEffect(() => {
+    let active = true;
+    void getCurrentGpsPosition()
+      .then(async (res) => {
+        if (!active) return;
+        setUserLocation(res.coords);
+        if (hasEditedPickupRef.current || useRideStore.getState().pickup) {
+          return;
+        }
+        setDetectingGps(true);
+        let resolved: GeocodedLocation;
+        try {
+          resolved = await reverseGeocodeLocation(res.coords.lat, res.coords.lng);
+        } catch {
+          resolved = {
+            address: `Current Location (${res.coords.lat.toFixed(5)}, ${res.coords.lng.toFixed(5)})`,
+            lat: res.coords.lat,
+            lng: res.coords.lng,
+            city: null,
+            postal_code: null,
+          };
+        }
+        if (!active || hasEditedPickupRef.current || useRideStore.getState().pickup) {
+          return;
+        }
+        setPickup({
+          address: resolved.address,
+          city: resolved.city ?? undefined,
+          postal_code: resolved.postal_code,
+          lat: resolved.lat,
+          lng: resolved.lng,
+        });
+        setPickupText(resolved.address);
+      })
+      .catch(() => {
+        // Silent background GPS probe; user can still tap GPS button explicitly
+      })
+      .finally(() => {
+        if (active) setDetectingGps(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [setPickup]);
+
+  React.useEffect(() => {
+    if (status !== 'searching') {
+      progressAnim.stopAnimation();
+      progressAnim.setValue(0);
+      setTripDetailsOpen(false);
+      return undefined;
+    }
+    const loop = Animated.loop(
+      Animated.timing(progressAnim, {
+        toValue: 1,
+        duration: 1400,
+        easing: Easing.inOut(Easing.ease),
+        useNativeDriver: false,
+      })
+    );
+    loop.start();
+    return () => {
+      loop.stop();
+    };
+  }, [progressAnim, status]);
 
   React.useEffect(() => {
     setPickupText(pickup?.address || '');
@@ -155,7 +197,7 @@ export const BookRideScreen: React.FC = () => {
     setSuggestionsLoading(true);
     setSuggestionsError(null);
     const timer = setTimeout(() => {
-      void searchLocationSuggestions(query)
+      void searchLocationSuggestions(query, userLocation)
         .then((suggestions) => {
           if (suggestionRequestId.current === requestId) {
             setLocationSuggestions(suggestions);
@@ -191,6 +233,86 @@ export const BookRideScreen: React.FC = () => {
     Number.isFinite(pickup.lng) &&
     Number.isFinite(dropoff.lat) &&
     Number.isFinite(dropoff.lng);
+
+  React.useEffect(() => {
+    if (
+      !pickup ||
+      !dropoff ||
+      typeof pickup.lat !== 'number' ||
+      typeof pickup.lng !== 'number' ||
+      typeof dropoff.lat !== 'number' ||
+      typeof dropoff.lng !== 'number' ||
+      !Number.isFinite(pickup.lat) ||
+      !Number.isFinite(pickup.lng) ||
+      !Number.isFinite(dropoff.lat) ||
+      !Number.isFinite(dropoff.lng)
+    ) {
+      setDirections(null);
+      return undefined;
+    }
+
+    let active = true;
+    const mode = selectedRideType === 'bike' ? 'bike' : selectedRideType === 'auto' ? 'auto' : 'driving';
+    void fetchDirections(
+      { lat: pickup.lat, lng: pickup.lng },
+      { lat: dropoff.lat, lng: dropoff.lng },
+      mode
+    )
+      .then((route) => {
+        if (active) setDirections(route);
+      })
+      .catch(() => {
+        if (active) setDirections(null);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [dropoff?.lat, dropoff?.lng, pickup?.lat, pickup?.lng, selectedRideType]);
+
+  const handleUseCurrentLocation = async (field: 'pickup' | 'dropoff' = 'pickup') => {
+    setDetectingGps(true);
+    setFareError(null);
+    setSuggestionsError(null);
+    try {
+      const { coords } = await getCurrentGpsPosition();
+      setUserLocation(coords);
+      let resolved: GeocodedLocation;
+      try {
+        resolved = await reverseGeocodeLocation(coords.lat, coords.lng);
+      } catch {
+        resolved = {
+          address: `Current Location (${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)})`,
+          lat: coords.lat,
+          lng: coords.lng,
+          city: null,
+          postal_code: null,
+        };
+      }
+      const nextLoc = {
+        address: resolved.address,
+        city: resolved.city ?? undefined,
+        postal_code: resolved.postal_code,
+        lat: resolved.lat,
+        lng: resolved.lng,
+      };
+      if (field === 'pickup') {
+        setPickup(nextLoc);
+        setPickupText(resolved.address);
+      } else {
+        setDropoff(nextLoc);
+        setDropoffText(resolved.address);
+      }
+      setActiveLocationField(null);
+      setLocationSuggestions([]);
+    } catch (error: unknown) {
+      setFareError(
+        error instanceof Error ? error.message : 'Unable to detect your live GPS location.'
+      );
+    } finally {
+      setDetectingGps(false);
+    }
+  };
 
   const loadFares = React.useCallback(async () => {
     if (
@@ -286,21 +408,35 @@ export const BookRideScreen: React.FC = () => {
         setRideRefreshError(null);
       };
       socket.onmessage = (event) => {
-        let message: { type?: unknown; status?: unknown };
+        let message: { type?: unknown; status?: unknown; lat?: unknown; lng?: unknown };
         try {
-          message = JSON.parse(String(event.data)) as { type?: unknown; status?: unknown };
+          message = JSON.parse(String(event.data)) as {
+            type?: unknown;
+            status?: unknown;
+            lat?: unknown;
+            lng?: unknown;
+          };
         } catch {
           setRideRefreshError('Received an invalid ride update.');
           return;
         }
 
         if (
+          message.type === 'driver_location' &&
+          typeof message.lat === 'number' &&
+          typeof message.lng === 'number' &&
+          Number.isFinite(message.lat) &&
+          Number.isFinite(message.lng)
+        ) {
+          setDriverLiveLocation({ lat: message.lat, lng: message.lng });
+        } else if (
           message.type === 'ride_accepted' ||
           message.type === 'ride_status' ||
           (message.type === 'ride_state' && message.status !== 'searching')
         ) {
           void loadAcceptedRide();
         } else if (message.type === 'ride_cancelled') {
+          setDriverLiveLocation(null);
           setRide(null);
           setFareError('This ride was cancelled. You can request another ride.');
         }
@@ -357,7 +493,6 @@ export const BookRideScreen: React.FC = () => {
   }, [ride?.counterpart, ride?.id, ride?.status]);
 
   const selectedOption = fareOptions.find((option) => option.id === selectedRideType);
-  const routePreview = getRoutePreview(pickup, dropoff);
   const confirmationVisible =
     ride?.status === 'accepted' && dismissedRideId !== ride.id;
   const canCancelRide =
@@ -516,84 +651,27 @@ export const BookRideScreen: React.FC = () => {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.innerContainer}>
-          {/* Full-bleed Dark Navy & Gold Street Map Canvas */}
+          {/* Real Interactive Map Canvas (OSM / Leaflet on Web, Projected Live Map on Native) */}
           <View style={styles.mapContainer}>
-            <Svg
-              style={StyleSheet.absoluteFill}
-              viewBox="0 0 400 380"
-              preserveAspectRatio="xMidYMid slice"
-            >
-              <Rect width="400" height="380" fill="#12141A" />
-              {/* City street grid matching the GOHOP dark map standard */}
-              <Line x1="0" y1="55" x2="400" y2="95" stroke="#1E222D" strokeWidth="2.5" />
-              <Line x1="0" y1="125" x2="400" y2="100" stroke="#252A36" strokeWidth="2" />
-              <Line x1="0" y1="195" x2="400" y2="235" stroke="#1E222D" strokeWidth="2.5" />
-              <Line x1="0" y1="295" x2="400" y2="265" stroke="#252A36" strokeWidth="2" />
-              <Line x1="65" y1="0" x2="95" y2="380" stroke="#252A36" strokeWidth="2" />
-              <Line x1="175" y1="0" x2="155" y2="380" stroke="#1E222D" strokeWidth="2.5" />
-              <Line x1="285" y1="0" x2="315" y2="380" stroke="#252A36" strokeWidth="2" />
-              <Line x1="355" y1="0" x2="335" y2="380" stroke="#1E222D" strokeWidth="2.5" />
-              {routePreview ? (
-                <>
-                  <Path
-                    d={routePreview.path}
-                    fill="none"
-                    stroke="#F8FAFC"
-                    strokeWidth="10"
-                    strokeLinecap="round"
-                  />
-                  <Path
-                    d={routePreview.path}
-                    fill="none"
-                    stroke="#DC2626"
-                    strokeWidth="5"
-                    strokeLinecap="round"
-                  />
-                  <Circle cx={routePreview.startX} cy={routePreview.startY} r="11" fill="#16A34A" />
-                  <SvgText
-                    x={routePreview.startX}
-                    y={routePreview.startY + 4}
-                    textAnchor="middle"
-                    fill="#FFFFFF"
-                    fontSize="10"
-                    fontWeight="bold"
-                  >
-                    A
-                  </SvgText>
-                  <Circle cx={routePreview.endX} cy={routePreview.endY} r="11" fill="#DC2626" />
-                  <SvgText
-                    x={routePreview.endX}
-                    y={routePreview.endY + 4}
-                    textAnchor="middle"
-                    fill="#FFFFFF"
-                    fontSize="10"
-                    fontWeight="bold"
-                  >
-                    B
-                  </SvgText>
-                  <SvgText
-                    x={routePreview.startX}
-                    y={routePreview.startY - 17}
-                    textAnchor="middle"
-                    fill="#FFFFFF"
-                    fontSize="10"
-                    fontWeight="bold"
-                  >
-                    PICKUP
-                  </SvgText>
-                  <SvgText
-                    x={routePreview.endX}
-                    y={routePreview.endY - 17}
-                    textAnchor="middle"
-                    fill="#FFFFFF"
-                    fontSize="10"
-                    fontWeight="bold"
-                  >
-                    DROP-OFF
-                  </SvgText>
-                </>
-              ) : null}
-            </Svg>
+            <View style={StyleSheet.absoluteFill}>
+              <LiveRouteMap
+                fill
+                pickup={
+                  typeof pickup?.lat === 'number' && typeof pickup?.lng === 'number'
+                    ? { lat: pickup.lat, lng: pickup.lng }
+                    : null
+                }
+                dropoff={
+                  typeof dropoff?.lat === 'number' && typeof dropoff?.lng === 'number'
+                    ? { lat: dropoff.lat, lng: dropoff.lng }
+                    : null
+                }
+                userLocation={userLocation}
+                driverLocation={driverLiveLocation}
+                vehicleType={selectedRideType}
+                polyline={directions?.polyline ?? null}
+              />
+            </View>
 
             {/* Floating Top Overlay Bar */}
             <View style={styles.mapTopBar}>
@@ -606,41 +684,219 @@ export const BookRideScreen: React.FC = () => {
               >
                 <ArrowLeft size={16} color="#F8FAFC" />
               </TouchableOpacity>
+              <TouchableOpacity
+                accessibilityLabel="Detect current GPS location"
+                onPress={() => void handleUseCurrentLocation('pickup')}
+                style={styles.mapFloatBtn}
+                activeOpacity={0.85}
+                disabled={detectingGps}
+              >
+                {detectingGps ? (
+                  <ActivityIndicator size="small" color={COLORS.brand.yellow} />
+                ) : (
+                  <LocateFixed size={16} color={COLORS.brand.yellow} />
+                )}
+              </TouchableOpacity>
             </View>
 
-            {!routePreview ? (
-              <View style={styles.mapEmpty}>
+            {!hasCoordinates ? (
+              <View style={styles.mapEmpty} pointerEvents="none">
                 <Text style={styles.mapEmptyText}>
-                  Add pickup and destination to preview your route
+                  Add pickup and destination to preview live route & directions
                 </Text>
               </View>
             ) : null}
 
-            {/* Map Bottom Row: route distance and ETA */}
+            {/* Map Bottom Row: route distance, ETA, and directions toggle */}
             <View style={styles.mapBottomBar}>
               <View style={styles.etaBadge}>
                 <Text style={styles.etaBadgeText}>
-                  {selectedOption
-                    ? `${selectedOption.distanceKm.toFixed(1)} km • ${selectedOption.estimatedTimeMin} mins`
-                    : faresLoading
-                      ? 'Calculating route...'
-                      : `${pickupText || 'Pickup'} → ${dropoffText || 'Destination'}`}
+                  {directions
+                    ? `${directions.distance_km.toFixed(1)} km • ${directions.duration_min} mins`
+                    : selectedOption
+                      ? `${selectedOption.distanceKm.toFixed(1)} km • ${selectedOption.estimatedTimeMin} mins`
+                      : faresLoading
+                        ? 'Calculating route...'
+                        : `${pickupText || 'Pickup'} → ${dropoffText || 'Destination'}`}
                 </Text>
               </View>
+              {directions?.steps?.length ? (
+                <TouchableOpacity
+                  onPress={() => setDirectionsOpen((open) => !open)}
+                  style={styles.directionsPill}
+                  activeOpacity={0.85}
+                >
+                  <Route size={13} color={COLORS.brand.navy} />
+                  <Text style={styles.directionsPillText}>Directions</Text>
+                  {directionsOpen ? (
+                    <ChevronUp size={13} color={COLORS.brand.navy} />
+                  ) : (
+                    <ChevronDown size={13} color={COLORS.brand.navy} />
+                  )}
+                </TouchableOpacity>
+              ) : null}
             </View>
           </View>
 
+          {directionsOpen && directions?.steps?.length ? (
+            <View style={styles.directionsDrawer}>
+              <Text style={styles.directionsHeader}>
+                Turn-by-turn directions ({directions.distance_km.toFixed(1)} km ·{' '}
+                {directions.duration_min} mins)
+              </Text>
+              {directions.steps.slice(0, 6).map((step, index) => (
+                <View key={`${index}-${step.instruction}`} style={styles.directionStepRow}>
+                  <Text style={styles.directionStepIndex}>{index + 1}</Text>
+                  <Text style={styles.directionStepText}>{step.instruction}</Text>
+                  <Text style={styles.directionStepDist}>
+                    {formatStepDistance(step.distance_m)}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
+
           <View style={styles.sheetOverlap}>
-            {status !== 'idle' ? (
+            {status === 'searching' ? (
+              <View style={styles.searchingCard}>
+                <View style={styles.searchingTopRow}>
+                  <View style={styles.searchingTitleGroup}>
+                    <View style={styles.searchingBadgeRow}>
+                      <View style={styles.searchingPulseDot} />
+                      <Text style={styles.searchingEyebrow}>SEARCHING IN PROGRESS</Text>
+                    </View>
+                    <Text style={styles.searchingTitle}>
+                      Finding your {selectedOption?.title ?? 'ride'}...
+                    </Text>
+                    <Text style={styles.searchingSubtitle}>
+                      Connecting with nearby drivers. Waiting for driver approval.
+                    </Text>
+                  </View>
+                  <View style={styles.searchingFareBox}>
+                    <Text style={styles.searchingFareLabel}>Total Fare</Text>
+                    <Text style={styles.searchingFareValue}>
+                      {formatCurrency(
+                        ride?.estimated_fare ?? selectedOption?.estimatedFare ?? 0
+                      )}
+                    </Text>
+                  </View>
+                </View>
+
+                <View
+                  style={styles.progressTrack}
+                  onLayout={(event) => {
+                    const width = event.nativeEvent.layout.width;
+                    if (width > 0) setProgressTrackWidth(width);
+                  }}
+                >
+                  <Animated.View
+                    style={[
+                      styles.progressFill,
+                      {
+                        width: Math.max(64, progressTrackWidth * 0.36),
+                        transform: [
+                          {
+                            translateX: progressAnim.interpolate({
+                              inputRange: [0, 1],
+                              outputRange: [
+                                -Math.max(64, progressTrackWidth * 0.36),
+                                progressTrackWidth,
+                              ],
+                            }),
+                          },
+                        ],
+                      },
+                    ]}
+                  />
+                </View>
+
+                <View style={styles.searchingMetaRow}>
+                  <Text style={styles.searchingMetaText}>
+                    {VEHICLE_EMOJI[ride?.vehicle_type ?? selectedRideType] || '🚗'}{' '}
+                    {selectedOption?.title ?? 'City Ride'}
+                    {directions
+                      ? ` · ${directions.distance_km.toFixed(1)} km · ${directions.duration_min} mins`
+                      : selectedOption
+                        ? ` · ${selectedOption.distanceKm.toFixed(1)} km`
+                        : ''}
+                  </Text>
+                  {rideCode ? (
+                    <Text style={styles.searchingCodeText}>#{rideCode}</Text>
+                  ) : null}
+                </View>
+
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel="Toggle trip details"
+                  onPress={() => setTripDetailsOpen((open) => !open)}
+                  activeOpacity={0.85}
+                  style={styles.tripDetailsBtn}
+                >
+                  <View style={styles.tripDetailsBtnLeft}>
+                    <Route size={16} color={COLORS.brand.navy} />
+                    <Text style={styles.tripDetailsBtnText}>Trip Details</Text>
+                  </View>
+                  {tripDetailsOpen ? (
+                    <ChevronUp size={18} color={COLORS.brand.navy} />
+                  ) : (
+                    <ChevronDown size={18} color={COLORS.brand.navy} />
+                  )}
+                </TouchableOpacity>
+
+                {tripDetailsOpen ? (
+                  <View style={styles.tripDetailsCard}>
+                    <View style={styles.tripDetailRow}>
+                      <View style={[styles.tripDetailDot, { backgroundColor: COLORS.brand.green }]} />
+                      <View style={styles.tripDetailCopy}>
+                        <Text style={styles.tripDetailLabel}>PICK-UP</Text>
+                        <Text style={styles.tripDetailValue}>
+                          {ride?.pickup_address || pickup?.address || pickupText || 'Current location'}
+                        </Text>
+                      </View>
+                    </View>
+                    <View style={styles.tripDetailDivider} />
+                    <View style={styles.tripDetailRow}>
+                      <View style={[styles.tripDetailDot, { backgroundColor: COLORS.brand.yellow }]} />
+                      <View style={styles.tripDetailCopy}>
+                        <Text style={styles.tripDetailLabel}>DROP-OFF</Text>
+                        <Text style={styles.tripDetailValue}>
+                          {ride?.dropoff_address || dropoff?.address || dropoffText || 'Selected destination'}
+                        </Text>
+                      </View>
+                    </View>
+                    <View style={styles.tripDetailTotalRow}>
+                      <Text style={styles.tripDetailTotalLabel}>Total Amount</Text>
+                      <Text style={styles.tripDetailTotalValue}>
+                        {formatCurrency(
+                          ride?.estimated_fare ?? selectedOption?.estimatedFare ?? 0
+                        )}
+                      </Text>
+                    </View>
+                  </View>
+                ) : null}
+
+                {rideRefreshError ? <Text style={styles.errorText}>{rideRefreshError}</Text> : null}
+                {rideError ? <Text style={styles.errorText}>{rideError}</Text> : null}
+
+                {canCancelRide ? (
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    fullWidth
+                    onPress={requestCancellation}
+                  >
+                    Cancel ride
+                  </Button>
+                ) : null}
+              </View>
+            ) : status !== 'idle' ? (
               <View style={styles.rideStatusCard}>
                 <View style={styles.rideStatusHeading}>
                   <CheckCircle2 size={20} color={COLORS.brand.greenDark} />
-                  <Text style={styles.rideStatusTitle}>Ride request</Text>
+                  <Text style={styles.rideStatusTitle}>Ride confirmed</Text>
                 </View>
                 <Text style={styles.rideStatusText}>
-                  {status === 'searching'
-                    ? 'Looking for a nearby driver...'
-                    : `Status: ${status.replace(/_/g, ' ')}`}
+                  {`Status: ${status.replace(/_/g, ' ')}`}
                 </Text>
                 {rideCode ? <Text style={styles.rideStatusText}>Ride code: {rideCode}</Text> : null}
                 {ride?.counterpart && status === 'accepted' ? (
@@ -686,6 +942,7 @@ export const BookRideScreen: React.FC = () => {
                       value={pickupText}
                       editable={!geocoding}
                       onChangeText={(value) => {
+                        hasEditedPickupRef.current = true;
                         setPickupText(value);
                         setActiveLocationField('pickup');
                         setLocationSuggestions([]);
@@ -708,6 +965,19 @@ export const BookRideScreen: React.FC = () => {
                       selectionColor={COLORS.brand.yellow}
                       style={styles.pillInput}
                     />
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityLabel="Use current GPS location for pickup"
+                      onPress={() => void handleUseCurrentLocation('pickup')}
+                      disabled={detectingGps || geocoding}
+                      style={styles.gpsInlineBtn}
+                    >
+                      {detectingGps ? (
+                        <ActivityIndicator size="small" color={COLORS.brand.navy} />
+                      ) : (
+                        <LocateFixed size={16} color={COLORS.brand.navy} />
+                      )}
+                    </TouchableOpacity>
                   </View>
                   {renderLocationSuggestions('pickup')}
 
@@ -750,6 +1020,19 @@ export const BookRideScreen: React.FC = () => {
                       selectionColor={COLORS.brand.yellow}
                       style={styles.pillInput}
                     />
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityLabel="Use current GPS location for pickup"
+                      onPress={() => void handleUseCurrentLocation('pickup')}
+                      disabled={detectingGps || geocoding}
+                      style={styles.gpsInlineBtn}
+                    >
+                      {detectingGps ? (
+                        <ActivityIndicator size="small" color={COLORS.brand.navy} />
+                      ) : (
+                        <LocateFixed size={16} color={COLORS.brand.navy} />
+                      )}
+                    </TouchableOpacity>
                   </View>
                   {renderLocationSuggestions('dropoff')}
                 </View>
@@ -933,6 +1216,163 @@ const styles = StyleSheet.create({
   rideStatusHeading: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   rideStatusTitle: { fontSize: 17, fontWeight: '800', color: COLORS.brand.navy },
   rideStatusText: { fontSize: 13, color: COLORS.slate[600] },
+  searchingCard: {
+    backgroundColor: '#1E293B',
+    borderRadius: 22,
+    padding: 18,
+    gap: 14,
+    borderWidth: 1,
+    borderColor: '#334155',
+    ...SHADOWS.premium,
+  },
+  searchingTopRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  searchingTitleGroup: { flex: 1, gap: 4 },
+  searchingBadgeRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  searchingPulseDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: COLORS.brand.yellow,
+  },
+  searchingEyebrow: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+    color: COLORS.brand.yellow,
+  },
+  searchingTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: COLORS.white,
+  },
+  searchingSubtitle: {
+    fontSize: 12,
+    color: COLORS.slate[300],
+    lineHeight: 17,
+  },
+  searchingFareBox: {
+    backgroundColor: '#0F172A',
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderWidth: 1,
+    borderColor: '#334155',
+    alignItems: 'flex-end',
+  },
+  searchingFareLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: COLORS.slate[400],
+    textTransform: 'uppercase',
+  },
+  searchingFareValue: {
+    fontSize: 18,
+    fontWeight: '900',
+    color: COLORS.brand.yellow,
+  },
+  progressTrack: {
+    height: 6,
+    borderRadius: 999,
+    backgroundColor: '#0F172A',
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: 999,
+    backgroundColor: COLORS.brand.yellow,
+  },
+  searchingMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  searchingMetaText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#E2E8F0',
+  },
+  searchingCodeText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: COLORS.slate[400],
+  },
+  tripDetailsBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: COLORS.brand.yellow,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  tripDetailsBtnLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  tripDetailsBtnText: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: COLORS.brand.navy,
+  },
+  tripDetailsCard: {
+    backgroundColor: COLORS.white,
+    borderRadius: 16,
+    padding: 14,
+    gap: 10,
+  },
+  tripDetailRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+  },
+  tripDetailDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    marginTop: 4,
+  },
+  tripDetailCopy: { flex: 1, gap: 2 },
+  tripDetailLabel: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: COLORS.slate[400],
+    letterSpacing: 0.6,
+  },
+  tripDetailValue: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.brand.navy,
+    lineHeight: 18,
+  },
+  tripDetailDivider: {
+    height: 1,
+    backgroundColor: COLORS.slate[100],
+    marginLeft: 20,
+  },
+  tripDetailTotalRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.slate[200],
+  },
+  tripDetailTotalLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.slate[600],
+  },
+  tripDetailTotalValue: {
+    fontSize: 16,
+    fontWeight: '900',
+    color: COLORS.brand.navy,
+  },
   pinCard: {
     alignItems: 'center',
     gap: 6,
@@ -998,6 +1438,74 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
     gap: 8,
+  },
+  gpsInlineBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: COLORS.slate[100],
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  directionsPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: COLORS.brand.yellow,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: RADIUS.full,
+  },
+  directionsPillText: {
+    color: COLORS.brand.navy,
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  directionsDrawer: {
+    marginHorizontal: 14,
+    marginBottom: 18,
+    backgroundColor: '#1E293B',
+    borderRadius: 18,
+    padding: 14,
+    gap: 8,
+    borderWidth: 1,
+    borderColor: '#334155',
+  },
+  directionsHeader: {
+    color: COLORS.brand.yellow,
+    fontSize: 12,
+    fontWeight: '800',
+    marginBottom: 2,
+  },
+  directionStepRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 4,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(148, 163, 184, 0.14)',
+  },
+  directionStepIndex: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: '#334155',
+    color: COLORS.white,
+    fontSize: 11,
+    fontWeight: '800',
+    textAlign: 'center',
+    lineHeight: 20,
+  },
+  directionStepText: {
+    flex: 1,
+    color: '#E2E8F0',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  directionStepDist: {
+    color: COLORS.slate[400],
+    fontSize: 11,
+    fontWeight: '700',
   },
   swapLocationsButton: {
     alignSelf: 'center',
