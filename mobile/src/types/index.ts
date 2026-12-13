@@ -69,6 +69,26 @@ export interface GeocodedLocation {
   lng: number;
 }
 
+export interface LatLng {
+  lat: number;
+  lng: number;
+}
+
+export interface DirectionStep {
+  instruction: string;
+  distance_m: number;
+  duration_s: number;
+  maneuver_type?: string | null;
+}
+
+export interface DirectionsRoute {
+  distance_km: number;
+  duration_min: number;
+  polyline: [number, number][];
+  steps: DirectionStep[];
+  provider: string;
+}
+
 export type RideStatus =
   | 'searching'
   | 'accepted'
@@ -93,7 +113,11 @@ export interface RideResponse {
   vehicle_type: CityRideType;
   status: RideStatus;
   pickup_address: string;
+  pickup_lat?: number | null;
+  pickup_lng?: number | null;
   dropoff_address: string;
+  dropoff_lat?: number | null;
+  dropoff_lng?: number | null;
   distance_km: number;
   duration_mins: number;
   estimated_fare: number;
